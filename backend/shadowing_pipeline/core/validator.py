@@ -289,3 +289,4 @@ def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> Va
         stats=stats,
     )
     return report
+

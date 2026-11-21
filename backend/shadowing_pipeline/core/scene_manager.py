@@ -47,3 +47,4 @@ def load_and_prepare_scene_image(
         return rounded
     except Exception:
         return None
+
