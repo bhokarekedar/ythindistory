@@ -62,6 +62,7 @@ class ShadowingVideoPipeline:
         auto_upload: bool = False,
         privacy: str = "private",
         progress_callback: Optional[Callable[[int, int, float], None]] = None,
+        shorts_only: bool = False,
     ) -> Dict[str, Any]:
         """Runs the complete script-to-video generation pipeline.
 
@@ -81,6 +82,25 @@ class ShadowingVideoPipeline:
                     raw_dict = json.load(f)
         else:
             raw_dict = copy.deepcopy(script_input)
+
+        # Apply any voice/speed overrides provided in script settings
+        script_settings = raw_dict.get("settings", {})
+        if isinstance(script_settings, dict):
+            if "voices" in script_settings and isinstance(script_settings["voices"], dict):
+                for role, v_data in script_settings["voices"].items():
+                    if isinstance(v_data, dict):
+                        self.timeline_builder.voices_config.setdefault(role, {}).update(v_data)
+            if "voice_teacher" in script_settings:
+                self.timeline_builder.voices_config.setdefault("teacher", {})["voice_id"] = script_settings["voice_teacher"]
+            if "voice_speaker_a" in script_settings:
+                self.timeline_builder.voices_config.setdefault("speaker_a", {})["voice_id"] = script_settings["voice_speaker_a"]
+            if "voice_speaker_b" in script_settings:
+                self.timeline_builder.voices_config.setdefault("speaker_b", {})["voice_id"] = script_settings["voice_speaker_b"]
+            if "speed" in script_settings:
+                try:
+                    self.timeline_builder.voices_config.setdefault("teacher", {})["speed"] = float(script_settings["speed"])
+                except (ValueError, TypeError):
+                    pass
 
         preview_mode = preview or (preview_part is not None)
         if preview_part is not None:
@@ -137,6 +157,25 @@ class ShadowingVideoPipeline:
         print(
             f"✅ Timeline created: {len(events)} events, total duration: {total_duration:.1f}s"
         )
+
+        if shorts_only:
+            print("📱 Shorts-only generation mode requested: rendering vertical Reels/Shorts...")
+            shorts_paths = export_all_shorts(
+                script=script,
+                all_events=events,
+                output_dir=out_path,
+                config=self.config,
+                progress_callback=progress_callback,
+            )
+            print(f"✅ Exported {len(shorts_paths)} YouTube Shorts to {out_path / 'shorts'}")
+            return {
+                "video": None,
+                "srt": None,
+                "timeline": None,
+                "chapters": None,
+                "duration": total_duration,
+                "shorts": shorts_paths,
+            }
 
         # File naming
         raw_title = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in script.title)

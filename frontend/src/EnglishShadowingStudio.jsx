@@ -2,6 +2,19 @@ import React, { useState, useMemo, useEffect } from 'react';
 
 const BACKEND_BASE = 'http://localhost:8000';
 
+const KOKORO_VOICE_OPTIONS = [
+  { id: 'af_heart', name: 'Heart (US Female - Warm / Teacher Default)', accent: 'US 🇺🇸' },
+  { id: 'af_bella', name: 'Bella (US Female - Soft / Speaker A Default)', accent: 'US 🇺🇸' },
+  { id: 'af_nicole', name: 'Nicole (US Female - Clear & Bright)', accent: 'US 🇺🇸' },
+  { id: 'af_sarah', name: 'Sarah (US Female - Natural / Casual)', accent: 'US 🇺🇸' },
+  { id: 'am_adam', name: 'Adam (US Male - Deep / Speaker B Default)', accent: 'US 🇺🇸' },
+  { id: 'am_michael', name: 'Michael (US Male - Friendly & Confident)', accent: 'US 🇺🇸' },
+  { id: 'bf_emma', name: 'Emma (UK Female - British Pronunciation)', accent: 'UK 🇬🇧' },
+  { id: 'bm_george', name: 'George (UK Male - British Oxford Accent)', accent: 'UK 🇬🇧' }
+];
+
+const SPEED_OPTIONS = [0.80, 0.85, 0.90, 0.95, 1.0];
+
 const sampleScript = {
   "title": "Job Interview English - Shadowing 01",
   "youtube": {
@@ -87,6 +100,10 @@ export default function EnglishShadowingStudio() {
   const [auditData, setAuditData] = useState(null);
   const [pendingRenderPreview, setPendingRenderPreview] = useState(null);
   const [auditNotice, setAuditNotice] = useState('');
+
+  // Voice sample preview states
+  const [playingSampleRole, setPlayingSampleRole] = useState(null);
+  const [audioSampleRef, setAudioSampleRef] = useState(null);
 
   // YouTube Channel States
   const [ytChannel, setYtChannel] = useState(null);
@@ -284,22 +301,102 @@ export default function EnglishShadowingStudio() {
     setErrorMsg('');
   };
 
-  const setKokoroVoice = (teacherVoice) => {
+  const getVoiceSettings = () => {
+    try {
+      const p = JSON.parse(scriptJson);
+      const s = p.settings || {};
+      const v = s.voices || {};
+      return {
+        teacherVoice: v.teacher?.voice_id || s.voice_teacher || 'af_heart',
+        teacherSpeed: v.teacher?.speed !== undefined ? v.teacher.speed : (s.speed !== undefined ? s.speed : 0.85),
+        speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_bella',
+        speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : 0.85,
+        speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_adam',
+        speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : 0.85,
+      };
+    } catch (_) {
+      return {
+        teacherVoice: 'af_heart',
+        teacherSpeed: 0.85,
+        speakerAVoice: 'af_bella',
+        speakerASpeed: 0.85,
+        speakerBVoice: 'am_adam',
+        speakerBSpeed: 0.85,
+      };
+    }
+  };
+
+  const updateRoleVoiceSetting = (role, key, value) => {
     try {
       const parsed = JSON.parse(scriptJson);
       parsed.settings = parsed.settings || {};
-      parsed.settings.voice_teacher = teacherVoice;
+      parsed.settings.voices = parsed.settings.voices || {
+        teacher: { voice_id: 'af_heart', speed: 0.85 },
+        speaker_a: { voice_id: 'af_bella', speed: 0.85 },
+        speaker_b: { voice_id: 'am_adam', speed: 0.85 }
+      };
+      if (!parsed.settings.voices[role]) {
+        parsed.settings.voices[role] = {};
+      }
+      parsed.settings.voices[role][key] = value;
+
+      // Keep legacy keys in sync
+      if (role === 'teacher') {
+        if (key === 'voice_id') parsed.settings.voice_teacher = value;
+        if (key === 'speed') parsed.settings.speed = value;
+      } else if (role === 'speaker_a') {
+        if (key === 'voice_id') parsed.settings.voice_speaker_a = value;
+      } else if (role === 'speaker_b') {
+        if (key === 'voice_id') parsed.settings.voice_speaker_b = value;
+      }
+
       setScriptJson(JSON.stringify(parsed, null, 2));
-    } catch (e) {}
+    } catch (_) {}
+  };
+
+  const setKokoroVoice = (teacherVoice) => {
+    updateRoleVoiceSetting('teacher', 'voice_id', teacherVoice);
   };
 
   const setKokoroSpeed = (spd) => {
+    updateRoleVoiceSetting('teacher', 'speed', spd);
+  };
+
+  const handlePlayVoiceSample = async (role, voice, speed) => {
     try {
-      const parsed = JSON.parse(scriptJson);
-      parsed.settings = parsed.settings || {};
-      parsed.settings.speed = spd;
-      setScriptJson(JSON.stringify(parsed, null, 2));
-    } catch (e) {}
+      if (audioSampleRef) {
+        audioSampleRef.pause();
+        setAudioSampleRef(null);
+      }
+      setPlayingSampleRole(role);
+      const resp = await fetch(`${BACKEND_BASE}/api/shadowing/voice-sample`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role, voice, speed })
+      });
+      if (!resp.ok) {
+        let err = 'Voice preview failed';
+        try { err = (await resp.json()).detail || err; } catch (_) {}
+        throw new Error(err);
+      }
+      const data = await resp.json();
+      const audioUrl = `${BACKEND_BASE}${data.audio_url}?t=${Date.now()}`;
+      const audio = new Audio(audioUrl);
+      setAudioSampleRef(audio);
+      audio.onended = () => {
+        setPlayingSampleRole(null);
+        setAudioSampleRef(null);
+      };
+      audio.onerror = () => {
+        setPlayingSampleRole(null);
+        setAudioSampleRef(null);
+      };
+      await audio.play();
+    } catch (err) {
+      console.error('Audio sample preview error:', err);
+      setErrorMsg(`Voice Preview Error: ${err.message}`);
+      setPlayingSampleRole(null);
+    }
   };
 
   const handleExportMetadata = async () => {
@@ -396,17 +493,17 @@ export default function EnglishShadowingStudio() {
     }
   };
 
-  const executeGeneration = async (scriptObj, preview = false) => {
+  const executeGeneration = async (scriptObj, preview = false, shortsOnly = false) => {
     setLoading(true);
     setProgress(0);
-    setStatusText('Submitting script to shadowing renderer...');
+    setStatusText(shortsOnly ? 'Submitting script to Reels / Shorts generator...' : 'Submitting script to shadowing renderer...');
     setResult(null);
 
     try {
       const resp = await fetch(`${BACKEND_BASE}/api/shadowing/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ script: scriptObj, preview })
+        body: JSON.stringify({ script: scriptObj, preview, shorts_only: shortsOnly })
       });
 
       if (!resp.ok) {
@@ -444,15 +541,16 @@ export default function EnglishShadowingStudio() {
 
           if (job.status === 'processing') {
             setProgress(job.progress || 0);
-            setStatusText(job.status_text || 'Rendering video frames...');
+            setStatusText(job.status_text || (shortsOnly ? 'Generating vertical Reels & Shorts (1080x1920)...' : 'Rendering video frames...'));
           } else if (job.status === 'completed') {
             clearInterval(pollTimer);
             setProgress(100);
-            setStatusText('Rendering complete!');
+            setStatusText(shortsOnly ? 'Reels & Shorts rendered successfully!' : 'Rendering complete!');
+            const shortsList = (job.result.shorts || []).map(s => s.startsWith('http') ? s : `${BACKEND_BASE}${s}`);
             setResult({
-              video_url: `${BACKEND_BASE}${job.result.video_url}`,
-              srt_url: `${BACKEND_BASE}${job.result.srt_url}`,
-              timeline_url: `${BACKEND_BASE}${job.result.timeline_url}`,
+              video_url: job.result.video_url ? `${BACKEND_BASE}${job.result.video_url}` : null,
+              srt_url: job.result.srt_url ? `${BACKEND_BASE}${job.result.srt_url}` : null,
+              timeline_url: job.result.timeline_url ? `${BACKEND_BASE}${job.result.timeline_url}` : null,
               metadata_url: `${BACKEND_BASE}${job.result.metadata_url || '/output/video_metadata.json'}`,
               description_url: `${BACKEND_BASE}${job.result.description_url || '/output/description.txt'}`,
               tags_url: `${BACKEND_BASE}${job.result.tags_url || '/output/tags.txt'}`,
@@ -460,7 +558,9 @@ export default function EnglishShadowingStudio() {
               duration: job.result.duration,
               youtube_url: job.result.youtube_url,
               youtube_upload: job.result.youtube_upload,
-              youtube_upload_error: job.result.youtube_upload_error
+              youtube_upload_error: job.result.youtube_upload_error,
+              shorts: shortsList,
+              is_shorts_only: job.result.is_shorts_only
             });
             setLoading(false);
           } else if (job.status === 'failed') {
@@ -477,6 +577,39 @@ export default function EnglishShadowingStudio() {
       setErrorMsg(`Connection Error: ${err.message}. (Ensure backend server is running on port 8000).`);
       setLoading(false);
     }
+  };
+
+  const handleStartReelsGeneration = async () => {
+    setErrorMsg('');
+    setAuditNotice('');
+    let parsed;
+    try {
+      parsed = JSON.parse(scriptJson.trim());
+    } catch (e) {
+      setErrorMsg('JSON Parse Error: Please verify valid JSON syntax. ' + e.message);
+      return;
+    }
+
+    if (Array.isArray(parsed)) {
+      parsed = {
+        title: "English Shadowing Practice",
+        segments: parsed
+      };
+    } else if (typeof parsed === 'object' && parsed !== null) {
+      if (parsed.type && !parsed.segments) {
+        parsed = {
+          title: "English Shadowing Practice",
+          segments: [parsed]
+        };
+      }
+    }
+
+    if (!parsed.shorts || !Array.isArray(parsed.shorts) || parsed.shorts.length === 0) {
+      setErrorMsg("⚠️ Cannot generate Reels: The script does not contain a 'shorts' array with items.\nMake sure your script includes {\"shorts\": [ { \"title\": \"...\", \"hook_text\": \"...\", \"segment_ids\": [\"...\"] } ] }.");
+      return;
+    }
+
+    await executeGeneration(parsed, false, true);
   };
 
   const handleStartGeneration = async (preview = false, bypassAudit = false) => {
@@ -770,48 +903,177 @@ export default function EnglishShadowingStudio() {
             </span>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', background: '#27272a', padding: '8px 12px', borderRadius: '8px' }}>
-            <span style={{ fontSize: '12px', color: '#fb923c', fontWeight: 'bold' }}>Kokoro Teacher:</span>
-            {['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'bf_emma'].map(v => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setKokoroVoice(v)}
-                style={{
-                  background: scriptJson.includes(`"voice_teacher": "${v}"`) ? '#ea580c' : '#3f3f46',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '3px 8px',
-                  fontSize: '11px',
-                  fontWeight: '600',
-                  cursor: 'pointer'
-                }}
-              >
-                {v}
-              </button>
-            ))}
-            <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 'bold', marginLeft: '6px' }}>Speed:</span>
-            {[0.80, 0.85, 0.90, 0.95, 1.0].map(s => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setKokoroSpeed(s)}
-                style={{
-                  background: scriptJson.includes(`"speed": ${s}`) || (s === 0.85 && !scriptJson.includes('"speed":')) ? '#0284c7' : '#3f3f46',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '3px 8px',
-                  fontSize: '11px',
-                  fontWeight: '600',
-                  cursor: 'pointer'
-                }}
-              >
-                {s === 0.85 ? '0.85x (ESL)' : `${s}x`}
-              </button>
-            ))}
-          </div>
+          {/* Multi-Speaker Voice & Speed Control Panel */}
+          {(() => {
+            const vSet = getVoiceSettings();
+            const speakers = [
+              {
+                role: 'teacher',
+                label: '🧑‍🏫 Teacher',
+                sub: 'Narrator & Lead',
+                accentColor: '#fb923c',
+                currentVoice: vSet.teacherVoice,
+                currentSpeed: vSet.teacherSpeed,
+              },
+              {
+                role: 'speaker_a',
+                label: '👩 Speaker A',
+                sub: 'Emma (Left)',
+                accentColor: '#38bdf8',
+                currentVoice: vSet.speakerAVoice,
+                currentSpeed: vSet.speakerASpeed,
+              },
+              {
+                role: 'speaker_b',
+                label: '👨 Speaker B',
+                sub: 'Alex (Right)',
+                accentColor: '#c084fc',
+                currentVoice: vSet.speakerBVoice,
+                currentSpeed: vSet.speakerBSpeed,
+              }
+            ];
+
+            return (
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+                background: '#18181b',
+                border: '1px solid #27272a',
+                borderRadius: '10px',
+                padding: '12px 14px'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '13px', color: '#fb923c', fontWeight: '800' }}>
+                      🎙️ Kokoro TTS Voice Studio
+                    </span>
+                    <span style={{ fontSize: '11px', color: '#71717a' }}>
+                      (Teacher, Speaker A & Speaker B)
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '11px', color: '#a1a1aa' }}>
+                    Select voice & pace • Click 🔊 Sample to preview audio live
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '10px' }}>
+                  {speakers.map((spk) => {
+                    const isPlaying = playingSampleRole === spk.role;
+                    return (
+                      <div
+                        key={spk.role}
+                        style={{
+                          background: '#27272a',
+                          border: `1px solid ${spk.accentColor}33`,
+                          borderRadius: '8px',
+                          padding: '10px 12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px'
+                        }}
+                      >
+                        {/* Header: Name + Sub + Preview Button */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <span style={{ fontSize: '12px', fontWeight: '800', color: spk.accentColor }}>
+                              {spk.label}
+                            </span>
+                            <span style={{ fontSize: '10px', color: '#a1a1aa', marginLeft: '6px' }}>
+                              ({spk.sub})
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handlePlayVoiceSample(spk.role, spk.currentVoice, spk.currentSpeed)}
+                            disabled={isPlaying}
+                            title="Generate and listen to sample sentence at chosen pace"
+                            style={{
+                              background: isPlaying ? spk.accentColor : '#3f3f46',
+                              color: isPlaying ? '#000' : '#f4f4f5',
+                              border: 'none',
+                              borderRadius: '6px',
+                              padding: '3px 9px',
+                              fontSize: '11px',
+                              fontWeight: '700',
+                              cursor: isPlaying ? 'wait' : 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              transition: 'all 0.2s'
+                            }}
+                          >
+                            <span>{isPlaying ? '⏳' : '🔊'}</span>
+                            <span>{isPlaying ? 'Playing...' : 'Sample'}</span>
+                          </button>
+                        </div>
+
+                        {/* Dropdown for Voice */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '600', width: '42px' }}>
+                            Voice:
+                          </span>
+                          <select
+                            value={spk.currentVoice}
+                            onChange={(e) => updateRoleVoiceSetting(spk.role, 'voice_id', e.target.value)}
+                            style={{
+                              flex: 1,
+                              background: '#09090b',
+                              color: '#f4f4f5',
+                              border: '1px solid #3f3f46',
+                              borderRadius: '6px',
+                              padding: '4px 8px',
+                              fontSize: '11px',
+                              fontWeight: '600',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {KOKORO_VOICE_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.id} — {opt.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Speed selector */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '600', width: '42px' }}>
+                            Speed:
+                          </span>
+                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', flex: 1 }}>
+                            {SPEED_OPTIONS.map((s) => {
+                              const active = Math.abs(spk.currentSpeed - s) < 0.01;
+                              return (
+                                <button
+                                  key={s}
+                                  type="button"
+                                  onClick={() => updateRoleVoiceSetting(spk.role, 'speed', s)}
+                                  style={{
+                                    background: active ? (spk.accentColor) : '#18181b',
+                                    color: active ? '#000' : '#d4d4d8',
+                                    border: active ? `1px solid ${spk.accentColor}` : '1px solid #3f3f46',
+                                    borderRadius: '5px',
+                                    padding: '2px 6px',
+                                    fontSize: '10px',
+                                    fontWeight: '700',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  {s === 0.85 ? '0.85x' : `${s}x`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           <textarea
             value={scriptJson}
@@ -1092,9 +1354,36 @@ export default function EnglishShadowingStudio() {
             <button
               type="button"
               disabled={loading || exportingMeta}
+              onClick={handleStartReelsGeneration}
+              title="Generate vertical 9:16 mobile videos (1080x1920) for the script shorts"
+              style={{
+                flex: '1.5 1 180px',
+                background: 'linear-gradient(135deg, #9333ea 0%, #db2777 100%)',
+                color: '#fff',
+                border: 'none',
+                padding: '14px 16px',
+                borderRadius: '10px',
+                fontWeight: '700',
+                fontSize: '14px',
+                cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
+                opacity: (loading || exportingMeta) ? 0.6 : 1,
+                boxShadow: '0 4px 14px rgba(219, 39, 119, 0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
+            >
+              <span>📱</span>
+              <span>Generate Reels / Shorts</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={loading || exportingMeta}
               onClick={handleExportMetadata}
               style={{
-                flex: '1 1 150px',
+                flex: '1 1 140px',
                 background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
                 color: '#fff',
                 border: 'none',
@@ -1212,6 +1501,24 @@ export default function EnglishShadowingStudio() {
                 </div>
               )}
 
+              {result.is_shorts_only && (
+                <div style={{
+                  background: '#311042',
+                  border: '1px solid #c084fc',
+                  borderRadius: '10px',
+                  padding: '16px',
+                  color: '#f5d0fe'
+                }}>
+                  <div style={{ fontWeight: '700', fontSize: '15px', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>📱</span>
+                    <span>Vertical Reels & Shorts Rendered Successfully!</span>
+                  </div>
+                  <div style={{ fontSize: '13px' }}>
+                    All 9:16 mobile video clips are generated at 1080x1920 with speech waveforms and call-to-action cards.
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 {result.video_url && (
                   <a
@@ -1318,6 +1625,84 @@ export default function EnglishShadowingStudio() {
                   </a>
                 )}
               </div>
+
+              {/* Vertical Reels & Shorts Card (9:16) */}
+              {result.shorts && result.shorts.length > 0 && (
+                <div style={{
+                  marginTop: '16px',
+                  background: 'linear-gradient(180deg, #18181b 0%, #1e1b4b 100%)',
+                  border: '1.5px solid #818cf8',
+                  borderRadius: '12px',
+                  padding: '18px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  boxShadow: '0 4px 20px rgba(99, 102, 241, 0.2)'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#c7d2fe', fontWeight: '800', fontSize: '15px' }}>
+                      <span>📱</span>
+                      <span>Vertical Reels & Shorts (9:16 • 1080x1920)</span>
+                    </div>
+                    <span style={{ background: '#4338ca', color: '#e0e7ff', padding: '3px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: '700' }}>
+                      {result.shorts.length} Reel{result.shorts.length > 1 ? 's' : ''} Ready
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
+                    {result.shorts.map((shortUrl, idx) => {
+                      const shortName = shortUrl.split('/').pop();
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            background: '#09090b',
+                            border: '1px solid #334155',
+                            borderRadius: '10px',
+                            padding: '12px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '10px'
+                          }}
+                        >
+                          <div style={{ fontWeight: '700', fontSize: '12px', color: '#cbd5e1', display: 'flex', justifyContent: 'space-between' }}>
+                            <span>🎬 Reel #{idx + 1}</span>
+                            <span style={{ color: '#38bdf8' }}>{shortName}</span>
+                          </div>
+                          <video
+                            controls
+                            src={shortUrl}
+                            style={{
+                              width: '100%',
+                              maxHeight: '340px',
+                              borderRadius: '8px',
+                              background: '#000',
+                              objectFit: 'contain'
+                            }}
+                          />
+                          <a
+                            href={shortUrl}
+                            download={shortName}
+                            style={{
+                              textAlign: 'center',
+                              background: 'linear-gradient(135deg, #9333ea 0%, #db2777 100%)',
+                              color: '#fff',
+                              padding: '9px 12px',
+                              borderRadius: '7px',
+                              textDecoration: 'none',
+                              fontWeight: '700',
+                              fontSize: '12px',
+                              boxShadow: '0 2px 10px rgba(219, 39, 119, 0.3)'
+                            }}
+                          >
+                            ⬇️ Download {shortName}
+                          </a>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* YouTube Auto-Upload Success Banner */}
               {result.youtube_url && (

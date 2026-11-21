@@ -894,5 +894,67 @@ class TestPhase10ProductionReadiness(unittest.TestCase):
             self.assertTrue(Path(res["video"]).exists())
 
 
+class TestShortsOnlyAndVoiceSettings(unittest.TestCase):
+    def test_shorts_only_generation(self):
+        from shadowing_pipeline.core.pipeline import ShadowingVideoPipeline
+        script_dict = {
+            "title": "Shorts Only Test",
+            "shorts": [
+                {
+                    "title": "Quick Short",
+                    "hook_text": "Listen to this phrase",
+                    "segment_ids": ["s1"],
+                    "description": "Short description",
+                }
+            ],
+            "segments": [
+                {
+                    "id": "s1",
+                    "type": "shadow",
+                    "text": "Practice this sentence aloud.",
+                }
+            ],
+            "settings": {
+                "voice_teacher": "af_bella",
+                "voice_speaker_a": "af_nicole",
+                "voice_speaker_b": "am_adam",
+                "speed": 0.90,
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_dir = Path(tmp_dir)
+            pipeline = ShadowingVideoPipeline()
+
+            def mock_tts(text, voice):
+                p = out_dir / "t.wav"
+                import wave
+                with wave.open(str(p), "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(44100)
+                    wf.writeframes(np.zeros(44100, dtype=np.int16).tobytes())
+                return str(p)
+
+            def mock_trans(path):
+                return [{"word": "Practice", "start": 0.1, "end": 0.5}, {"word": "this.", "start": 0.5, "end": 1.0}]
+
+            pipeline.audio_provider.custom_tts = mock_tts
+            pipeline.audio_provider.custom_transcribe = mock_trans
+
+            res = pipeline.run(
+                script_input=script_dict,
+                output_dir=str(out_dir),
+                shorts_only=True,
+            )
+
+            # In shorts_only mode, video is None and shorts list is returned
+            self.assertIsNone(res["video"])
+            self.assertGreaterEqual(len(res["shorts"]), 1)
+            self.assertTrue(Path(res["shorts"][0]).exists())
+            self.assertEqual(pipeline.timeline_builder.voices_config["teacher"]["voice_id"], "af_bella")
+            self.assertEqual(pipeline.timeline_builder.voices_config["teacher"]["speed"], 0.90)
+
+
 if __name__ == "__main__":
     unittest.main()

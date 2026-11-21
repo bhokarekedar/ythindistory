@@ -395,6 +395,7 @@ def export_all_shorts(
     all_events: List[TimelineEvent],
     output_dir: Union[str, Path],
     config: Optional[Dict] = None,
+    progress_callback: Optional[Any] = None,
 ) -> List[str]:
     """Generates all configured Shorts into output_dir/shorts/."""
     out_dir = Path(output_dir).resolve() / "shorts"
@@ -405,12 +406,17 @@ def export_all_shorts(
 
     generator = ShortsGenerator(config=config)
     results = []
+    total = len(script.shorts)
 
     for idx, s_item in enumerate(script.shorts, start=1):
+        if progress_callback:
+            progress_callback(idx - 1, total, ((idx - 1) / total) * 100.0)
         target_mp4 = out_dir / f"short_{idx:02d}.mp4"
         res = generator.generate_short(s_item, all_events, target_mp4)
         if res:
             results.append(res)
+        if progress_callback:
+            progress_callback(idx, total, (idx / total) * 100.0)
 
     return results
 

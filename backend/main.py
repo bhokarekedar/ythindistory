@@ -2373,6 +2373,13 @@ class ShadowingGenerateRequest(BaseModel):
     script: Dict[str, Any]
     preview: bool = False
     approved_patches: Optional[List[Dict[str, Any]]] = None
+    shorts_only: bool = False
+
+class ShadowingVoiceSampleRequest(BaseModel):
+    voice: str = "af_heart"
+    speed: float = 0.85
+    role: Optional[str] = "teacher"
+    text: Optional[str] = None
 
 class ShadowingAuditRequest(BaseModel):
     script: Dict[str, Any]
@@ -2381,7 +2388,7 @@ class ShadowingApplyPatchesRequest(BaseModel):
     script: Dict[str, Any]
     patches: List[Dict[str, Any]]
 
-def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, approved_patches: list = None):
+def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, approved_patches: list = None, shorts_only: bool = False):
     try:
         from shadowing_pipeline.core.pipeline import ShadowingVideoPipeline
         from shadowing_pipeline.core.auditor import ShadowingScriptAuditor
@@ -2391,12 +2398,15 @@ def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, app
             shadowing_jobs[job_id]["status_text"] = f"Applied {len(approved_patches)} QA audit patches..."
             _save_shadowing_jobs()
         shadowing_jobs[job_id]["status"] = "processing"
-        shadowing_jobs[job_id]["status_text"] = "Parsing script & generating audio/timeline..."
+        shadowing_jobs[job_id]["status_text"] = "Rendering Reels / Shorts (1080x1920)..." if shorts_only else "Parsing script & generating audio/timeline..."
         _save_shadowing_jobs()
 
         def progress_cb(rendered: int, total: int, pct: float):
             shadowing_jobs[job_id]["progress"] = pct
-            shadowing_jobs[job_id]["status_text"] = f"Rendering frames: {rendered}/{total} ({pct:.0f}%)"
+            if shorts_only:
+                shadowing_jobs[job_id]["status_text"] = f"Generating Reels: {rendered}/{total} ({pct:.0f}%)"
+            else:
+                shadowing_jobs[job_id]["status_text"] = f"Rendering frames: {rendered}/{total} ({pct:.0f}%)"
             _save_shadowing_jobs()
 
         pipeline = ShadowingVideoPipeline()
@@ -2405,27 +2415,34 @@ def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, app
             script_input=script_data,
             output_dir=str(backend_dir / "output"),
             preview=preview,
-            auto_upload=(not preview),
+            auto_upload=(not preview and not shorts_only),
             privacy="private",
             progress_callback=progress_cb,
+            shorts_only=shorts_only,
         )
-
-        vid_filename = Path(results["video"]).name
-        srt_filename = Path(results["srt"]).name
-        tl_filename = Path(results["timeline"]).name
 
         shadowing_jobs[job_id]["status"] = "completed"
         shadowing_jobs[job_id]["progress"] = 100.0
+
+        shorts_urls = [f"/output/shorts/{Path(p).name}" for p in results.get("shorts", [])]
         res_dict = {
-            "video_url": f"/output/{vid_filename}",
-            "srt_url": f"/output/{srt_filename}",
-            "timeline_url": f"/output/{tl_filename}",
-            "metadata_url": "/output/video_metadata.json",
-            "description_url": "/output/description.txt",
-            "tags_url": "/output/tags.txt",
-            "chapters_url": "/output/chapters.txt",
-            "duration": results["duration"],
+            "duration": results.get("duration", 0),
+            "shorts": shorts_urls,
+            "is_shorts_only": shorts_only,
         }
+        if results.get("video"):
+            vid_filename = Path(results["video"]).name
+            srt_filename = Path(results["srt"]).name
+            tl_filename = Path(results["timeline"]).name
+            res_dict.update({
+                "video_url": f"/output/{vid_filename}",
+                "srt_url": f"/output/{srt_filename}",
+                "timeline_url": f"/output/{tl_filename}",
+                "metadata_url": "/output/video_metadata.json",
+                "description_url": "/output/description.txt",
+                "tags_url": "/output/tags.txt",
+                "chapters_url": "/output/chapters.txt",
+            })
         if "youtube_url" in results:
             res_dict["youtube_url"] = results["youtube_url"]
         if "youtube_upload" in results:
@@ -2457,11 +2474,59 @@ def start_shadowing_generation(req: ShadowingGenerateRequest):
     _save_shadowing_jobs()
     t = threading.Thread(
         target=_run_shadowing_job_worker,
-        args=(job_id, req.script, req.preview, req.approved_patches),
+        args=(job_id, req.script, req.preview, req.approved_patches, req.shorts_only),
         daemon=True,
     )
     t.start()
     return {"job_id": job_id, "message": "Shadowing video job started"}
+
+
+@app.post("/api/shadowing/generate-reels")
+def start_shadowing_reels_generation(req: ShadowingGenerateRequest):
+    req.shorts_only = True
+    return start_shadowing_generation(req)
+
+
+@app.post("/api/shadowing/voice-sample")
+def generate_voice_sample(req: ShadowingVoiceSampleRequest):
+    try:
+        from shadowing_pipeline.core.audio_provider import AudioProvider, map_to_kokoro_voice
+        from pathlib import Path
+        backend_dir = Path(__file__).resolve().parent
+        samples_dir = backend_dir / "output" / "samples"
+        samples_dir.mkdir(parents=True, exist_ok=True)
+
+        voice_id, _ = map_to_kokoro_voice(req.voice)
+        safe_voice = voice_id.replace(" ", "_")
+        speed = round(float(req.speed), 2)
+
+        # Default sample phrases tailored per role
+        text = req.text
+        if not text:
+            role = (req.role or "teacher").lower()
+            if "speaker_b" in role or "alex" in role:
+                text = "Yes, absolutely! Let us practice our English pronunciation step by step."
+            elif "speaker_a" in role or "emma" in role:
+                text = "Hi there! I am really excited to practice English shadowing with you."
+            else:
+                text = "Hello and welcome! Repeat after me: I am ready to speak English fluently."
+
+        sample_filename = f"sample_{safe_voice}_{speed:.2f}.wav"
+        target_path = samples_dir / sample_filename
+
+        provider = AudioProvider()
+        provider._kokoro_tts(text=text, voice=voice_id, dst_wav=str(target_path), speed=speed)
+        dur = provider._get_audio_duration(str(target_path))
+
+        return {
+            "audio_url": f"/output/samples/{sample_filename}",
+            "duration": dur,
+            "voice": voice_id,
+            "speed": speed,
+            "text": text,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Voice sample generation failed: {str(e)}")
 
 
 @app.post("/api/shadowing/audit")
