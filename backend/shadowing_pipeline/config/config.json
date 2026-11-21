@@ -5,14 +5,23 @@
     "narration_gap_seconds": 0.4,
     "section_gap_seconds": 0.8,
     "shadow": {
-      "min_pause_seconds": 2.0,
+      "min_pause_seconds": 3.0,
       "buffer_short_range": [2.0, 3.0],
       "buffer_long_range": [3.0, 4.0]
     },
     "free_answer": {
       "pause_factor": 1.6,
+      "free_answer_pause_seconds": 12.0,
       "min_pause_seconds": 4.0,
       "max_pause_seconds": 15.0
+    },
+    "countdown_timer": {
+      "enabled": true,
+      "show_seconds": true,
+      "end_pause_sound": true,
+      "end_pause_volume": 0.5,
+      "bar_color_start": [74, 222, 128],
+      "bar_color_end_20pct": [253, 224, 71]
     }
   },
   "voices": {

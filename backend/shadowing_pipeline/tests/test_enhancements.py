@@ -4,6 +4,7 @@ from shadowing_pipeline.core.schema import (
     parse_and_validate_script,
     merge_script_chunks,
 )
+from shadowing_pipeline.core.timeline import TimelineBuilder
 
 
 class TestPhase1SchemaAndChunkMerge(unittest.TestCase):
@@ -155,6 +156,93 @@ class TestPhase2ScriptValidator(unittest.TestCase):
         self.assertTrue(any("stress word 'rainy' not found" in w for w in rep.warnings))
         self.assertTrue(any("Shadow line count (1) is below expected" in w for w in rep.warnings))
         self.assertTrue(any("Estimated script duration" in w for w in rep.warnings))
+
+
+class MockAudioProvider:
+    def __init__(self, dur: float = 2.0):
+        self.dur = dur
+
+    def get_audio_and_transcription(self, text: str, voice: str, speed: float = 1.0):
+        # returns path, word_timings, duration
+        words = text.split()
+        timings = [{"word": w, "start": i * 0.3, "end": (i + 1) * 0.3} for i, w in enumerate(words)]
+        return "/tmp/fake.wav", timings, self.dur
+
+
+class TestPhase3PauseFormulasAndMetadata(unittest.TestCase):
+    def setUp(self):
+        self.config = {
+            "timing": {
+                "shadow": {
+                    "min_pause_seconds": 3.0,
+                    "buffer_short_range": [2.0, 3.0],
+                    "buffer_long_range": [3.0, 4.0],
+                },
+                "free_answer": {
+                    "free_answer_pause_seconds": 12.0,
+                    "pause_factor": 1.6,
+                    "min_pause_seconds": 4.0,
+                    "max_pause_seconds": 15.0,
+                },
+            },
+            "voices": {
+                "teacher": {"voice_id": "af_heart", "speed": 1.0},
+                "speaker_a": {"voice_id": "af_bella", "speed": 1.0},
+                "speaker_b": {"voice_id": "am_adam", "speed": 1.0},
+            },
+        }
+        self.mock_audio = MockAudioProvider(dur=1.5)
+        self.builder = TimelineBuilder(self.mock_audio, self.config)
+
+    def test_shadow_pause_short_sentence(self):
+        # 3 words, audio dur = 1.0s
+        # word_count <= 6: buffer = 2.0 + (3/6.0)*0.5 = 2.25s
+        # total = round(1.0 + 2.25, 3) = 3.25s
+        pause = self.builder.calc_shadow_pause(1.0, "One two three")
+        self.assertEqual(pause, 3.25)
+
+    def test_shadow_pause_min_clamp(self):
+        # 1 word, audio dur = 0.2s
+        # buffer = 2.0 + (1/6.0)*0.5 = 2.0833s -> total 2.283s < min 3.0s -> clamped to 3.0
+        pause = self.builder.calc_shadow_pause(0.2, "Hi")
+        self.assertEqual(pause, 3.0)
+
+    def test_free_answer_fixed_pause(self):
+        # Default fixed pause = 12.0s
+        pause = self.builder.calc_free_answer_pause(2.5)
+        self.assertEqual(pause, 12.0)
+
+    def test_shadow_pair_line_specific_pauses_and_metadata(self):
+        script_dict = {
+            "title": "Test Pair Pause",
+            "segments": [
+                {
+                    "type": "shadow_pair",
+                    "id": "pair_01",
+                    "repeat": 2,
+                    "lines": [
+                        {"text": "Short.", "voice": "speaker_a"},
+                        {"text": "This is a much longer response sentence here.", "voice": "speaker_b"},
+                    ],
+                }
+            ],
+        }
+        script = parse_and_validate_script(script_dict, self.config, require_youtube=False)
+        events = self.builder.build_timeline(script)
+        # 2 lines * 2 takes (speech + silence) = 8 events
+        self.assertEqual(len(events), 8)
+
+        # Check line 1 silence event (events[1])
+        self.assertEqual(events[1].event_type, "SILENCE")
+        self.assertIsNotNone(events[1].pause_countdown_total)
+        self.assertEqual(events[1].round_label, "Round 1 of 2")
+        self.assertEqual(events[1].speaker_side, "left")
+
+        # Check line 2 silence event (events[5])
+        self.assertEqual(events[5].event_type, "SILENCE")
+        self.assertIsNotNone(events[5].pause_countdown_total)
+        self.assertEqual(events[5].round_label, "Round 1 of 2")
+        self.assertEqual(events[5].speaker_side, "right")
 
 
 if __name__ == "__main__":

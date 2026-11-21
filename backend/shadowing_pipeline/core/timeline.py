@@ -108,6 +108,12 @@ class TimelineEvent:
     repeat_index: Optional[int] = None
     repeat_total: Optional[int] = None
     chapter: bool = False
+    round_label: Optional[str] = None
+    part_label: Optional[str] = None
+    stress_words: Optional[List[str]] = None
+    scene_description: Optional[str] = None
+    speaker_side: Optional[str] = None
+    pause_countdown_total: Optional[float] = None
 
     @property
     def start(self) -> float:
@@ -144,11 +150,16 @@ class TimelineBuilder:
 
         self.shadow_timing = timing.get(
             "shadow",
-            {"pause_factor": 1.2, "min_pause_seconds": 2.0, "max_pause_seconds": 12.0},
+            {"min_pause_seconds": 3.0, "buffer_short_range": [2.0, 3.0], "buffer_long_range": [3.0, 4.0]},
         )
         self.free_answer_timing = timing.get(
             "free_answer",
-            {"pause_factor": 1.6, "min_pause_seconds": 4.0, "max_pause_seconds": 15.0},
+            {
+                "free_answer_pause_seconds": 12.0,
+                "pause_factor": 1.6,
+                "min_pause_seconds": 4.0,
+                "max_pause_seconds": 15.0,
+            },
         )
 
         self.voices_config = self.config.get("voices", {})
@@ -176,27 +187,34 @@ class TimelineBuilder:
 
         Rules:
         - Audio duration is calculated first.
-        - Buffer added based on sentence length:
-          * Shorter sentence (<= 6 words): 2.0 to 2.5s buffer (within 2 to 3s).
+        - Configurable buffer added based on sentence length:
+          * Shorter sentence (<= 6 words): buffer_short_range (default 2.0 to 2.5s).
           * Medium sentence (7 to 14 words): 2.5 to 3.2s buffer.
-          * Longer sentence (>= 15 words): 3.2 to 4.0s buffer (within 3 to 4s).
-        - Guaranteed minimum of at least 2.0s to speak.
+          * Longer sentence (>= 15 words): buffer_long_range (default 3.2 to 4.0s).
+        - Guaranteed minimum of at least min_pause_seconds (default 3.0s).
         """
         words = text.strip().split() if text else []
         word_count = len(words)
 
+        short_min, short_max = self.shadow_timing.get("buffer_short_range", [2.0, 3.0])
+        long_min, long_max = self.shadow_timing.get("buffer_long_range", [3.0, 4.0])
+        min_p = float(self.shadow_timing.get("min_pause_seconds", 3.0))
+
         if word_count <= 6:
-            buffer = 2.0 + (word_count / 6.0) * 0.5
+            buffer = short_min + (word_count / 6.0) * (2.5 - short_min)
         elif word_count <= 14:
             buffer = 2.5 + ((word_count - 6) / 8.0) * 0.7
         else:
-            buffer = min(4.0, 3.2 + ((word_count - 14) / 10.0) * 0.8)
+            buffer = min(long_max, 3.2 + ((word_count - 14) / 10.0) * (long_max - 3.2))
 
-        total_pause = max(2.0, round(audio_dur + buffer, 3))
+        total_pause = max(min_p, round(audio_dur + buffer, 3))
         return total_pause
 
     def calc_free_answer_pause(self, audio_dur: float) -> float:
         """Calculates learner response pause for free answer segments."""
+        fixed_fa = self.free_answer_timing.get("free_answer_pause_seconds")
+        if fixed_fa is not None:
+            return float(fixed_fa)
         pf = float(self.free_answer_timing.get("pause_factor", 1.6))
         p_min = float(self.free_answer_timing.get("min_pause_seconds", 4.0))
         p_max = float(self.free_answer_timing.get("max_pause_seconds", 15.0))
@@ -234,6 +252,9 @@ class TimelineBuilder:
         event_id = 0
 
         segments_to_process = script.segments[:5] if preview else script.segments
+        total_parts = sum(1 for s in segments_to_process if getattr(s, "type", "") == "section_title")
+        current_part = 0
+        active_scene: Optional[str] = None
 
         for seg_idx, segment in enumerate(segments_to_process):
             seg_id = getattr(segment, "id", None) or f"seg_{seg_idx:02d}"
@@ -244,9 +265,10 @@ class TimelineBuilder:
             if isinstance(segment, NarrationSegment):
                 voice_id, base_speed = self.resolve_voice_info(segment.voice, "teacher")
                 chunks = self._split_narration_chunks(segment.text)
+                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
+                stress = getattr(segment, "stress", None)
 
                 for chunk_idx, chunk_text in enumerate(chunks):
-                    # Spoken override only applies to single-chunk or first chunk
                     spoken_raw = (segment.spoken if len(chunks) == 1 else chunk_text) or chunk_text
                     spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
 
@@ -270,21 +292,27 @@ class TimelineBuilder:
                         voice=voice_id,
                         speed=base_speed,
                         speaker="Teacher",
-                        badge_text="LISTEN & READ",
+                        badge_text="Listen",
                         audio_path=audio_path,
                         word_timings=aligned_words,
+                        part_label=part_lbl,
+                        stress_words=stress,
+                        scene_description=active_scene,
                     )
                     events.append(ev)
                     current_time += dur
                     event_id += 1
 
-                # Inter-narration gap (audio_builder automatically inserts sync silence)
                 current_time += self.narration_gap
 
             # -----------------------------------------------------------------
             # 2. SECTION TITLE
             # -----------------------------------------------------------------
             elif isinstance(segment, SectionTitleSegment):
+                current_part += 1
+                active_scene = getattr(segment, "scene", None)
+                part_lbl = f"Part {current_part} of {total_parts}" if total_parts > 0 else None
+
                 voice_id, base_speed = self.resolve_voice_info(segment.voice, "teacher")
                 display_text = segment.text.strip()
                 spoken_raw = segment.spoken.strip() if segment.spoken else display_text
@@ -295,7 +323,6 @@ class TimelineBuilder:
                 )
                 aligned_words = align_script_words(display_text, raw_timings, dur)
 
-                # Record chapter timestamp if chapter is True
                 is_chapter = getattr(segment, "chapter", False) or False
                 if is_chapter:
                     self.chapters.append({
@@ -319,10 +346,12 @@ class TimelineBuilder:
                     voice=voice_id,
                     speed=base_speed,
                     speaker="Teacher",
-                    badge_text="SECTION BREAK",
+                    badge_text="Section",
                     audio_path=audio_path,
                     word_timings=aligned_words,
                     chapter=is_chapter,
+                    part_label=part_lbl,
+                    scene_description=active_scene,
                 )
                 events.append(ev)
                 current_time += total_card_dur
@@ -337,12 +366,12 @@ class TimelineBuilder:
                 display_text = segment.text.strip()
                 spoken_raw = segment.spoken.strip() if segment.spoken else display_text
                 spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
+                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
+                stress = getattr(segment, "stress", None)
 
-                # Pre-generate or cache speech for each repetition speed factor
                 cached_takes: Dict[float, Tuple[str, List[Dict], float]] = {}
 
                 for r in range(1, repeat_count + 1):
-                    # Determine speed factor for this repeat round
                     speed_factor = 1.0
                     if self.repeat_speed_factors:
                         speed_idx = (r - 1) % len(self.repeat_speed_factors)
@@ -358,6 +387,7 @@ class TimelineBuilder:
 
                     a_path, w_timings, dur = cached_takes[actual_speed]
                     pause_dur = self.calc_shadow_pause(dur, display_text)
+                    rnd_lbl = f"Round {r} of {repeat_count}"
 
                     # 1. SPEECH Event (teacher speaks)
                     speech_ev = TimelineEvent(
@@ -375,6 +405,10 @@ class TimelineBuilder:
                         speed=actual_speed,
                         speaker="Teacher",
                         badge_text=f"LISTEN & READ ({r}/{repeat_count})",
+                        round_label=rnd_lbl,
+                        part_label=part_lbl,
+                        stress_words=stress,
+                        scene_description=active_scene,
                         audio_path=a_path,
                         word_timings=w_timings,
                         repeat_index=r,
@@ -400,24 +434,28 @@ class TimelineBuilder:
                         speed=actual_speed,
                         speaker="You",
                         badge_text=f"YOUR TURN ({r}/{repeat_count})",
+                        round_label=rnd_lbl,
+                        part_label=part_lbl,
+                        stress_words=stress,
+                        scene_description=active_scene,
                         audio_path=None,
                         word_timings=w_timings,
                         repeat_index=r,
                         repeat_total=repeat_count,
+                        pause_countdown_total=pause_dur,
                     )
                     events.append(silence_ev)
                     current_time += pause_dur
                     event_id += 1
 
             # -----------------------------------------------------------------
-            # -----------------------------------------------------------------
             # 4. SHADOW PAIR (Each line practiced N times before next line)
             # -----------------------------------------------------------------
             elif isinstance(segment, ShadowPairSegment):
                 repeat_count = int(segment.repeat or self.default_repeat)
                 lines = segment.lines
+                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
 
-                # Pre-generate audio for each line across repetition takes
                 cached_line_takes: List[Dict[float, Tuple[str, List[Dict], float]]] = [{} for _ in lines]
 
                 for l_idx, line in enumerate(lines):
@@ -436,8 +474,11 @@ class TimelineBuilder:
                         speaker_name = "Speaker A"
                     else:
                         speaker_name = "Speaker A" if l_idx % 2 == 0 else "Speaker B"
+                    speaker_side = "right" if speaker_name == "Speaker B" else "left"
+                    stress = getattr(line, "stress", None)
 
                     for r in range(1, repeat_count + 1):
+                        rnd_lbl = f"Round {r} of {repeat_count}"
                         speed_factor = 1.0
                         if self.repeat_speed_factors:
                             speed_idx = (r - 1) % len(self.repeat_speed_factors)
@@ -454,7 +495,7 @@ class TimelineBuilder:
                         a_path, w_timings, dur = cached_line_takes[l_idx][actual_speed]
                         pause_dur = self.calc_shadow_pause(dur, display_text)
 
-                        # Line SPEECH (Listen & Read)
+                        # Line SPEECH (Listen)
                         speech_ev = TimelineEvent(
                             event_id=event_id,
                             segment_id=line_id,
@@ -470,6 +511,11 @@ class TimelineBuilder:
                             speed=actual_speed,
                             speaker=speaker_name,
                             badge_text=f"LISTEN & READ ({r}/{repeat_count})",
+                            round_label=rnd_lbl,
+                            part_label=part_lbl,
+                            stress_words=stress,
+                            scene_description=active_scene,
+                            speaker_side=speaker_side,
                             audio_path=a_path,
                             word_timings=w_timings,
                             repeat_index=r,
@@ -495,10 +541,16 @@ class TimelineBuilder:
                             speed=actual_speed,
                             speaker="You",
                             badge_text=f"YOUR TURN ({r}/{repeat_count})",
+                            round_label=rnd_lbl,
+                            part_label=part_lbl,
+                            stress_words=stress,
+                            scene_description=active_scene,
+                            speaker_side=speaker_side,
                             audio_path=None,
                             word_timings=w_timings,
                             repeat_index=r,
                             repeat_total=repeat_count,
+                            pause_countdown_total=pause_dur,
                         )
                         events.append(silence_ev)
                         current_time += pause_dur
@@ -513,6 +565,9 @@ class TimelineBuilder:
                 display_text = segment.text.strip()
                 spoken_raw = segment.spoken.strip() if segment.spoken else display_text
                 spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
+                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
+                speaker_side = "right" if default_role == "speaker_b" else "left"
+                stress = getattr(segment, "stress", None)
 
                 audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
                     spoken_text, voice=voice_id, speed=base_speed
@@ -533,15 +588,18 @@ class TimelineBuilder:
                     voice=voice_id,
                     speed=base_speed,
                     speaker=segment.speaker,
-                    badge_text=segment.speaker.upper(),
+                    badge_text="Dialogue",
                     audio_path=audio_path,
                     word_timings=aligned_words,
+                    part_label=part_lbl,
+                    stress_words=stress,
+                    scene_description=active_scene,
+                    speaker_side=speaker_side,
                 )
                 events.append(ev)
                 current_time += dur
                 event_id += 1
 
-                # Conversational gap (audio_builder automatically inserts sync silence)
                 current_time += self.narration_gap
 
             # -----------------------------------------------------------------
@@ -552,6 +610,8 @@ class TimelineBuilder:
                 display_text = segment.text.strip()
                 spoken_raw = segment.spoken.strip() if segment.spoken else display_text
                 spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
+                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
+                stress = getattr(segment, "stress", None)
 
                 audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
                     spoken_text, voice=voice_id, speed=base_speed
@@ -574,9 +634,12 @@ class TimelineBuilder:
                     voice=voice_id,
                     speed=base_speed,
                     speaker="Teacher",
-                    badge_text="QUESTION",
+                    badge_text="Listen",
                     audio_path=audio_path,
                     word_timings=aligned_words,
+                    part_label=part_lbl,
+                    stress_words=stress,
+                    scene_description=active_scene,
                 )
                 events.append(speech_ev)
                 current_time += dur
@@ -597,9 +660,13 @@ class TimelineBuilder:
                     voice=voice_id,
                     speed=base_speed,
                     speaker="You",
-                    badge_text="YOUR ANSWER",
+                    badge_text="Answer in your own words",
                     audio_path=None,
                     word_timings=aligned_words,
+                    part_label=part_lbl,
+                    stress_words=stress,
+                    scene_description=active_scene,
+                    pause_countdown_total=pause_dur,
                 )
                 events.append(silence_ev)
                 current_time += pause_dur
