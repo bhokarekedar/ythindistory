@@ -34,3 +34,8 @@
 - **Changes**: In `exporters.py`, upgraded `export_youtube_metadata()` to generate `metadata.json`, `video_metadata.json`, `description.txt`, `tags.txt`, and `pinned_comment.txt`. Enforces YouTube chapter rules (00:00 start, at least 3 chapters, each at least 10s apart); replaces `{{CHAPTERS}}` or safely omits with warning if requirements are not met.
 - **Testing**: Added `TestPhase7ChaptersAndMetadataExport` in `test_enhancements.py` covering valid export and invalid chapter omissions.
 - **Status**: Completed, 32/32 unit tests green.
+
+## Phase 8: Scene Illustrations per Part (Feature 3)
+- **Changes**: Created `scene_manager.py` with `generate_scene_image()` (appends `segment_id | prompt` to `scenes/prompts.txt`) and `load_and_prepare_scene_image()`. In `visual_engine.py`, implemented custom scene image resolution from `scenes/` folder per part with rounded corners, falling back gracefully to the default character without ever obscuring text. Wired prompt logging into `pipeline.py`.
+- **Testing**: Added `TestPhase8SceneIllustrations` in `test_enhancements.py`; validated prompt file output and verified custom image rendering and fallback in `tests/output/phase_8/`.
+- **Status**: Completed, 34/34 unit tests green.

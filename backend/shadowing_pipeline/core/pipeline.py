@@ -16,6 +16,7 @@ from shadowing_pipeline.core.exporters import (
     export_youtube_metadata,
 )
 from shadowing_pipeline.core.schema import parse_and_validate_script
+from shadowing_pipeline.core.scene_manager import generate_scene_image
 from shadowing_pipeline.core.timeline import TimelineBuilder
 from shadowing_pipeline.core.video_renderer import VideoRenderer
 from shadowing_pipeline.core.visual_engine import VisualEngine
@@ -127,6 +128,15 @@ class ShadowingVideoPipeline:
         print(f"📄 Exporting subtitles, timeline metadata, chapters, and YouTube metadata...")
         export_srt(events, final_srt)
         export_timeline_json(events, final_json)
+
+        # Record scene illustration prompts
+        for seg in script.segments:
+            if getattr(seg, "type", "") == "section_title" and getattr(seg, "scene", None):
+                generate_scene_image(
+                    prompt=seg.scene,
+                    out_path=str(out_path / "scenes" / f"{seg.id}.png"),
+                    segment_id=seg.id,
+                )
         
         # Build chapters with '00:00 Intro'
         formatted_chapters, chap_warnings = build_chapters_list(

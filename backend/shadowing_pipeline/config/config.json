@@ -52,7 +52,8 @@
     "stress_highlighting": true,
     "show_part_counter": true,
     "show_overall_progress": true,
-    "show_speaker_labels": true
+    "show_speaker_labels": true,
+    "show_scene_illustrations": true
   }
 }
 

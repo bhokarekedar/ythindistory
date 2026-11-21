@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+from shadowing_pipeline.core.scene_manager import load_and_prepare_scene_image
 from shadowing_pipeline.core.timeline import TimelineEvent
 
 
@@ -80,6 +81,8 @@ class VisualEngine:
 
         # Cache for word wrap layouts: event_id -> layout dict
         self._layout_cache: Dict[int, Dict[str, Any]] = {}
+        # Cache for loaded scene images
+        self._scene_cache: Dict[str, Optional[Image.Image]] = {}
 
     def _resolve_path(self, rel_path: str) -> str:
         """Finds file relative to workspace root or file itself."""
@@ -216,6 +219,49 @@ class VisualEngine:
         self._layout_cache[event.event_id] = layout_data
         return layout_data
 
+    def _resolve_scene_image(self, event: TimelineEvent) -> Optional[Image.Image]:
+        """Resolves custom scene illustration for this event, or returns default illustration."""
+        if not self.config.get("visual", {}).get("show_scene_illustrations", True):
+            return self.illustration_img
+
+        desc = getattr(event, "scene_description", None)
+        seg_id = getattr(event, "segment_id", "")
+        cache_key = f"{seg_id}::{desc}"
+        if cache_key in self._scene_cache:
+            return self._scene_cache[cache_key]
+
+        cand_paths = []
+        if seg_id:
+            clean_id = seg_id.split("_L")[0]
+            cand_paths.extend([
+                f"scenes/{clean_id}.png",
+                f"scenes/{clean_id}.jpg",
+                f"assets/scenes/{clean_id}.png",
+                f"assets/scenes/{clean_id}.jpg",
+            ])
+        if getattr(event, "part_label", None):
+            m = re.search(r"Part\s+(\d+)", event.part_label, re.IGNORECASE)
+            if m:
+                p_num = int(m.group(1))
+                cand_paths.extend([
+                    f"scenes/part_{p_num:02d}.png",
+                    f"scenes/part_{p_num:02d}.jpg",
+                    f"scenes/part_{p_num}.png",
+                    f"assets/scenes/part_{p_num:02d}.png",
+                ])
+
+        for cp in cand_paths:
+            resolved = self._resolve_path(cp)
+            if os.path.exists(resolved):
+                loaded = load_and_prepare_scene_image(resolved)
+                if loaded:
+                    self._scene_cache[cache_key] = loaded
+                    return loaded
+
+        # Fallback to default illustration
+        self._scene_cache[cache_key] = self.illustration_img
+        return self.illustration_img
+
     def render_frame(
         self,
         event: TimelineEvent,
@@ -229,10 +275,11 @@ class VisualEngine:
         frame = self.base_background.copy()
         draw = ImageDraw.Draw(frame, "RGBA")
 
-        # 2. Right-side illustration & Bottom-Right logo
-        if self.illustration_img:
+        # 2. Right-side illustration (scene image or default character) & Bottom-Right logo
+        active_illus = self._resolve_scene_image(event) or self.illustration_img
+        if active_illus:
             pos = tuple(self.theme["layout"]["illustration_pos"])
-            frame.paste(self.illustration_img, pos, self.illustration_img)
+            frame.paste(active_illus, pos, active_illus)
 
         if self.logo_img:
             pos = tuple(self.theme["layout"]["logo_pos"])

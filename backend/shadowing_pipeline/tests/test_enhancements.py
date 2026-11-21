@@ -626,5 +626,96 @@ class TestPhase7ChaptersAndMetadataExport(unittest.TestCase):
             self.assertNotIn("00:20 Part 1", desc_text)
 
 
+class TestPhase8SceneIllustrations(unittest.TestCase):
+    def test_generate_scene_image_noop_prompts_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            temp_path = Path(td)
+            out_img = temp_path / "scenes" / "sec_01.png"
+
+            from shadowing_pipeline.core.scene_manager import generate_scene_image
+
+            generate_scene_image(
+                prompt="A busy modern international airport terminal",
+                out_path=str(out_img),
+                segment_id="sec_01",
+            )
+
+            prompts_file = temp_path / "scenes" / "prompts.txt"
+            self.assertTrue(prompts_file.exists())
+            content = prompts_file.read_text(encoding="utf-8")
+            self.assertIn("sec_01 | A busy modern international airport terminal", content)
+
+    def test_scene_image_rendering_and_fallback(self):
+        out_dir = Path("backend/shadowing_pipeline/tests/output/phase_8")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        engine = VisualEngine()
+        fake_wave = np.ones(52, dtype=np.float32) * 0.3
+
+        # Create a temporary custom scene image for testing
+        test_scene_dir = Path("scenes")
+        test_scene_dir.mkdir(exist_ok=True)
+        test_scene_file = test_scene_dir / "intro_sec.png"
+        from PIL import Image, ImageDraw
+        test_img = Image.new("RGBA", (500, 600), (40, 160, 220, 255))
+        d = ImageDraw.Draw(test_img)
+        d.text((50, 50), "AIRPORT SCENE", fill=(255, 255, 255))
+        test_img.save(str(test_scene_file))
+
+        try:
+            ev_scene = TimelineEvent(
+                event_id=30,
+                segment_id="intro_sec",
+                event_type="SPEECH",
+                type="speech",
+                sub_type="shadow",
+                start_time=0.0,
+                end_time=3.0,
+                duration=3.0,
+                text="Welcome to the airport.",
+                spoken_text="Welcome to the airport.",
+                voice="af_heart",
+                speed=1.0,
+                speaker="Teacher",
+                badge_text="LISTEN & READ",
+                audio_path=None,
+                word_timings=[],
+                scene_description="A busy airport terminal",
+            )
+
+            # Render with custom scene
+            img_with_scene = engine.render_frame(ev_scene, local_time=1.0, waveform_heights=fake_wave, is_speech=True)
+            img_with_scene.save(str(out_dir / "01_section_with_custom_scene.png"))
+            self.assertTrue((out_dir / "01_section_with_custom_scene.png").exists())
+
+            # Render missing scene -> fallback to default illustration without crashing
+            ev_missing = TimelineEvent(
+                event_id=31,
+                segment_id="nonexistent_sec_id_999",
+                event_type="SPEECH",
+                type="speech",
+                sub_type="shadow",
+                start_time=0.0,
+                end_time=3.0,
+                duration=3.0,
+                text="Fallback sentence.",
+                spoken_text="Fallback sentence.",
+                voice="af_heart",
+                speed=1.0,
+                speaker="Teacher",
+                badge_text="LISTEN & READ",
+                audio_path=None,
+                word_timings=[],
+                scene_description="Some scene with no file",
+            )
+            img_fallback = engine.render_frame(ev_missing, local_time=1.0, waveform_heights=fake_wave, is_speech=True)
+            img_fallback.save(str(out_dir / "02_section_fallback_default_character.png"))
+            self.assertTrue((out_dir / "02_section_fallback_default_character.png").exists())
+
+        finally:
+            if test_scene_file.exists():
+                test_scene_file.unlink()
+
+
 if __name__ == "__main__":
     unittest.main()
