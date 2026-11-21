@@ -472,5 +472,76 @@ class TestPhase5StressWordHighlighting(unittest.TestCase):
         self.assertTrue((out_dir / "02_stress_words_in_pause.png").exists())
 
 
+class TestPhase6PartProgressAndMultiVoice(unittest.TestCase):
+    def test_part_progress_and_two_voice_layout(self):
+        out_dir = Path("backend/shadowing_pipeline/tests/output/phase_6")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        engine = VisualEngine()
+        fake_wave = np.ones(52, dtype=np.float32) * 0.4
+
+        # 1. Speaker A line (Emma, left anchor)
+        ev_speaker_a = TimelineEvent(
+            event_id=20,
+            segment_id="pair_01_L1",
+            event_type="SPEECH",
+            type="speech",
+            sub_type="shadow",
+            start_time=10.0,
+            end_time=13.0,
+            duration=3.0,
+            text="How long have you worked in project management?",
+            spoken_text="How long have you worked in project management?",
+            voice="af_bella",
+            speed=0.85,
+            speaker="Speaker A",
+            speaker_side="left",
+            part_label="Part 1 of 2",
+            round_label="Round 1 of 2",
+            badge_text="LISTEN & READ (1/2)",
+            audio_path=None,
+            word_timings=[{"word": w, "start": i * 0.3, "end": (i + 1) * 0.3} for i, w in enumerate("How long have you worked in project management?".split())],
+        )
+
+        # 2. Speaker B line (Alex, right anchor)
+        ev_speaker_b = TimelineEvent(
+            event_id=21,
+            segment_id="pair_01_L2",
+            event_type="SPEECH",
+            type="speech",
+            sub_type="shadow",
+            start_time=14.0,
+            end_time=17.5,
+            duration=3.5,
+            text="I have led technical projects for over five years.",
+            spoken_text="I have led technical projects for over five years.",
+            voice="am_adam",
+            speed=0.85,
+            speaker="Speaker B",
+            speaker_side="right",
+            part_label="Part 1 of 2",
+            round_label="Round 1 of 2",
+            badge_text="LISTEN & READ (1/2)",
+            audio_path=None,
+            word_timings=[{"word": w, "start": i * 0.3, "end": (i + 1) * 0.3} for i, w in enumerate("I have led technical projects for over five years.".split())],
+        )
+
+        # Render Speaker A
+        img_a = engine.render_frame(ev_speaker_a, local_time=1.0, waveform_heights=fake_wave, is_speech=True, global_progress=0.25)
+        img_a.save(str(out_dir / "01_speaker_a_left_emma.png"))
+
+        # Render Speaker B
+        img_b = engine.render_frame(ev_speaker_b, local_time=1.0, waveform_heights=fake_wave, is_speech=True, global_progress=0.60)
+        img_b.save(str(out_dir / "02_speaker_b_right_alex.png"))
+
+        # Verify layout shift: Speaker B card start_x should be greater than Speaker A start_x
+        layout_a = engine._get_or_compute_text_layout(ev_speaker_a)
+        layout_b = engine._get_or_compute_text_layout(ev_speaker_b)
+        self.assertGreater(layout_b["lines"][0][0]["x"], layout_a["lines"][0][0]["x"])
+
+        self.assertTrue((out_dir / "01_speaker_a_left_emma.png").exists())
+        self.assertTrue((out_dir / "02_speaker_b_right_alex.png").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

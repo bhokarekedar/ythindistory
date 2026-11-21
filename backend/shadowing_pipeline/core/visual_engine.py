@@ -167,8 +167,9 @@ class VisualEngine:
         if event.event_id in self._layout_cache:
             return self._layout_cache[event.event_id]
 
-        max_width = int(self.width * self.theme["layout"]["text_area_width_ratio"]) - 60
-        start_x = self.theme["layout"]["margin_left"]
+        shift_x = 80 if getattr(event, "speaker_side", None) == "right" else 0
+        max_width = int(self.width * self.theme["layout"]["text_area_width_ratio"]) - 60 + shift_x
+        start_x = self.theme["layout"]["margin_left"] + shift_x
         start_y = self.theme["layout"]["margin_top"]
         line_spacing = self.theme["typography"]["line_spacing"]
 
@@ -221,6 +222,7 @@ class VisualEngine:
         local_time: float,
         waveform_heights: np.ndarray,
         is_speech: bool,
+        global_progress: Optional[float] = None,
     ) -> Image.Image:
         """Renders a single frame at the given local event timestamp."""
         # 1. Base background
@@ -244,6 +246,38 @@ class VisualEngine:
 
         # 4. Animated Waveform Bars
         self._render_waveform(draw, waveform_heights, is_speech)
+
+        # 5. Part Counter Pill (Top-Right)
+        v_cfg = self.config.get("visual", {})
+        if v_cfg.get("show_part_counter", True) and getattr(event, "part_label", None):
+            p_text = event.part_label.upper()
+            bbox = self.font_small.getbbox(p_text)
+            pw = (bbox[2] - bbox[0]) + 28
+            ph = (bbox[3] - bbox[1]) + 16
+            px = self.width - pw - 110
+            py = 50
+            draw.rounded_rectangle(
+                [px, py, px + pw, py + ph],
+                radius=ph // 2,
+                fill=(28, 22, 18, 175),
+                outline=(255, 255, 255, 60),
+                width=1,
+            )
+            draw.text(
+                (px + pw / 2, py + ph / 2),
+                p_text,
+                font=self.font_small,
+                fill=(255, 255, 255, 220),
+                anchor="mm",
+            )
+
+        # 6. Overall Video Progress Bar (Thin 5px along top)
+        if v_cfg.get("show_overall_progress", True):
+            g_frac = max(0.0, min(1.0, float(global_progress))) if global_progress is not None else 0.0
+            bar_h = 5
+            draw.rectangle([0, 0, self.width, bar_h], fill=(255, 255, 255, 45))
+            if g_frac > 0:
+                draw.rectangle([0, 0, int(round(self.width * g_frac)), bar_h], fill=(245, 105, 25, 240))
 
         return frame
 
@@ -372,7 +406,8 @@ class VisualEngine:
             main_label = "Dialogue"
             badge_bg = tuple(self.theme["badges"]["dialogue"]["bg_color"])
 
-        bx = self.theme["layout"]["margin_left"]
+        shift_x = 80 if getattr(event, "speaker_side", None) == "right" else 0
+        bx = self.theme["layout"]["margin_left"] + shift_x
         by = 130
         bbox = self.font_badge.getbbox(main_label)
         bw = (bbox[2] - bbox[0]) + 44
@@ -382,7 +417,7 @@ class VisualEngine:
         layout = self._get_or_compute_text_layout(event)
         card_x0 = bx - 25
         card_y0 = self.theme["layout"]["margin_top"] - 30
-        card_x1 = int(self.width * self.theme["layout"]["text_area_width_ratio"]) + 25
+        card_x1 = int(self.width * self.theme["layout"]["text_area_width_ratio"]) + 25 + shift_x
         card_y1 = card_y0 + layout["total_height"] + 40
 
         draw.rounded_rectangle(
@@ -393,7 +428,7 @@ class VisualEngine:
             width=2,
         )
 
-        # 2. Top Status Badges (Main action badge + optional round badge)
+        # 2. Top Status Badges (Main action badge + optional round badge + speaker badge)
         draw.rounded_rectangle(
             [bx, by, bx + bw, by + bh],
             radius=14,
@@ -426,6 +461,37 @@ class VisualEngine:
                 fill=(255, 255, 255),
                 anchor="mm",
             )
+            curr_bx += r_bw + 14
+
+        # Speaker Label badge (if dialogue or shadow_pair)
+        v_cfg = self.config.get("visual", {})
+        if v_cfg.get("show_speaker_labels", True) and getattr(event, "speaker_side", None) in ("left", "right"):
+            voices_cfg = self.config.get("voices", {})
+            if event.speaker_side == "left":
+                spk_name = voices_cfg.get("speaker_a", {}).get("name", "Speaker A")
+                spk_bg = (30, 130, 160)
+            else:
+                spk_name = voices_cfg.get("speaker_b", {}).get("name", "Speaker B")
+                spk_bg = (130, 60, 180)
+
+            s_bbox = self.font_badge.getbbox(spk_name)
+            s_bw = (s_bbox[2] - s_bbox[0]) + 32
+            s_bh = bh
+            draw.rounded_rectangle(
+                [curr_bx, by, curr_bx + s_bw, by + s_bh],
+                radius=14,
+                fill=spk_bg + (240,),
+                outline=(255, 255, 255, 140),
+                width=1,
+            )
+            draw.text(
+                (curr_bx + s_bw / 2, by + s_bh / 2),
+                spk_name,
+                font=self.font_badge,
+                fill=(255, 255, 255),
+                anchor="mm",
+            )
+            curr_bx += s_bw + 14
 
         # 3. Words and Pill Highlighting
         normal_col = tuple(self.theme["colors"]["text_normal"])

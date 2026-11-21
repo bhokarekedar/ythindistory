@@ -28,17 +28,20 @@
     "teacher": {
       "voice_id": "af_heart",
       "speed": 0.85,
-      "lang_code": "a"
+      "lang_code": "a",
+      "name": "Teacher"
     },
     "speaker_a": {
-      "voice_id": "af_heart",
+      "voice_id": "af_bella",
       "speed": 0.85,
-      "lang_code": "a"
+      "lang_code": "a",
+      "name": "Emma"
     },
     "speaker_b": {
       "voice_id": "am_adam",
       "speed": 0.85,
-      "lang_code": "a"
+      "lang_code": "a",
+      "name": "Alex"
     }
   },
   "pronunciation": {
@@ -47,7 +50,9 @@
   },
   "visual": {
     "stress_highlighting": true,
-    "show_part_progress": true
+    "show_part_counter": true,
+    "show_overall_progress": true,
+    "show_speaker_labels": true
   }
 }
 

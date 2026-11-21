@@ -24,3 +24,8 @@
 - **Changes**: Added `stress_color` to `theme.json` and toggle `stress_highlighting` in `config.json`. In `visual_engine.py`, implemented case-insensitive and punctuation-agnostic word matching for stress words. During speech, stress words retain warm accent color; when actively spoken, the white pill background remains with stress accent border and text. During pauses, stress words remain highlighted in `stress_color`.
 - **Testing**: Added `TestPhase5StressWordHighlighting` in `test_enhancements.py`. Rendered and verified key test frames in `tests/output/phase_5/`.
 - **Status**: Completed, 29/29 unit tests green.
+
+## Phase 6: Part Progress Indicator and Two-Voice Layout (Features 4 and 5)
+- **Changes**: Added `show_part_counter`, `show_overall_progress`, and `show_speaker_labels` toggles to `config.json`. In `visual_engine.py`, rendered subtle "Part N of M" badge at top-right, thin 5px video progress bar along top, and distinct speaker name pill badges ("Emma" for Speaker A, "Alex" for Speaker B) with custom colors. Anchored Speaker A left and Speaker B +80px right for dialogue and shadow_pair. In `video_renderer.py`, streamed global video progress fraction.
+- **Testing**: Added `TestPhase6PartProgressAndMultiVoice` in `test_enhancements.py`; validated layout coordinates shift for Speaker B and verified pixel colors for top progress bar.
+- **Status**: Completed, 30/30 unit tests green.

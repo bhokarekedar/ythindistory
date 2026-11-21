@@ -111,9 +111,10 @@ class VideoRenderer:
                         self.visual_engine.theme["waveform"]["num_bars"]
                     )
 
-                # Render single frame
+                # Render single frame with global video progress fraction
+                progress_frac = f / max(1, total_frames - 1)
                 frame_img = self.visual_engine.render_frame(
-                    curr_event, local_time, wf_bars, is_speech
+                    curr_event, local_time, wf_bars, is_speech, global_progress=progress_frac
                 )
 
                 # Write raw bytes directly to FFmpeg stdin
