@@ -41,12 +41,21 @@ class YouTubeMetadata(BaseModel):
     made_for_kids: bool = Field(default=False, description="Whether marked for kids")
 
 
+class ShortsItem(BaseModel):
+    title: str = Field(min_length=1, description="Short title")
+    hook_text: str = Field(min_length=1, description="Hook text displayed at top of short")
+    segment_ids: List[str] = Field(min_length=1, description="IDs of script segments included in this short")
+    description: Optional[str] = Field(default="", description="YouTube description for this short")
+    end_text: Optional[str] = Field(default="Follow for Daily English Practice", description="Text on ending card")
+
+
 class NarrationSegment(BaseModel):
     id: Optional[str] = None
     type: Literal["narration"]
     text: str = Field(min_length=1, description="Teacher narration text")
     spoken: Optional[str] = None
     voice: Optional[str] = None
+    stress: Optional[List[str]] = None
 
 
 class SectionTitleSegment(BaseModel):
@@ -56,6 +65,7 @@ class SectionTitleSegment(BaseModel):
     spoken: Optional[str] = None
     chapter: Optional[bool] = False
     voice: Optional[str] = None
+    scene: Optional[str] = None
 
 
 class ShadowSegment(BaseModel):
@@ -67,12 +77,14 @@ class ShadowSegment(BaseModel):
     voice: Optional[str] = None
     pause_seconds: Optional[float] = None
     buffer_seconds: Optional[float] = None
+    stress: Optional[List[str]] = None
 
 
 class ShadowPairLine(BaseModel):
     text: str = Field(min_length=1, description="Spoken line text")
     spoken: Optional[str] = None
     voice: Optional[str] = None
+    stress: Optional[List[str]] = None
 
 
 class ShadowPairSegment(BaseModel):
@@ -89,6 +101,7 @@ class DialogueSegment(BaseModel):
     text: str = Field(min_length=1, description="Spoken dialogue text")
     spoken: Optional[str] = None
     voice: Optional[str] = None
+    stress: Optional[List[str]] = None
 
 
 class FreeAnswerSegment(BaseModel):
@@ -98,6 +111,7 @@ class FreeAnswerSegment(BaseModel):
     spoken: Optional[str] = None
     voice: Optional[str] = None
     pause_seconds: Optional[float] = None
+    stress: Optional[List[str]] = None
 
 
 SegmentUnion = Union[
@@ -114,6 +128,7 @@ class ShadowScript(BaseModel):
     title: str = Field(min_length=1, description="Internal working title used for files and logs")
     settings: Settings = Field(default_factory=Settings)
     youtube: Optional[YouTubeMetadata] = None
+    shorts: Optional[List[ShortsItem]] = Field(default_factory=list)
     segments: List[SegmentUnion] = Field(min_length=1, description="List of script segments")
 
     @model_validator(mode="before")
@@ -444,3 +459,25 @@ def parse_and_validate_script(raw_data: dict, config: Optional[dict] = None, req
     """Parses and validates, raising ValueError with all errors if invalid."""
     script, _, _ = validate_script_full(raw_data, config, require_youtube=require_youtube)
     return script
+
+
+def merge_script_chunks(chunk1: dict, chunk2: dict) -> dict:
+    """Merges Chunk 2 (shorts + segments) into Chunk 1 (main script).
+    - Appends chunk2 segments in order to chunk1 segments.
+    - Appends chunk2 shorts to chunk1 shorts.
+    - Keeps chunk1 title, youtube, settings, etc. intact.
+    """
+    import copy
+    merged = copy.deepcopy(chunk1)
+
+    # 1. Merge segments
+    c1_segs = merged.get("segments", [])
+    c2_segs = chunk2.get("segments", [])
+    merged["segments"] = list(c1_segs) + list(c2_segs)
+
+    # 2. Merge shorts
+    c1_shorts = merged.get("shorts", [])
+    c2_shorts = chunk2.get("shorts", [])
+    merged["shorts"] = list(c1_shorts) + list(c2_shorts)
+
+    return merged
