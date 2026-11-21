@@ -543,5 +543,88 @@ class TestPhase6PartProgressAndMultiVoice(unittest.TestCase):
         self.assertTrue((out_dir / "02_speaker_b_right_alex.png").exists())
 
 
+class TestPhase7ChaptersAndMetadataExport(unittest.TestCase):
+    def test_valid_youtube_metadata_export(self):
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            yt_data = {
+                "title": "Interview Practice Lesson",
+                "description": "Welcome to our practice session!\n\n{{CHAPTERS}}\n\n#English",
+                "tags": ["english", "interview", "speaking"],
+                "category_id": "27",
+            }
+            # 3 valid chapters >= 10s apart, starting at 00:00
+            chapters_list = [
+                {"time": "00:00", "title": "Intro", "seconds": 0.0},
+                {"time": "00:15", "title": "Part 1: The Pitch", "seconds": 15.0},
+                {"time": "01:30", "title": "Part 2: Behavioral", "seconds": 90.0},
+            ]
+            chapters_content = "00:00 Intro\n00:15 Part 1: The Pitch\n01:30 Part 2: Behavioral"
+
+            from shadowing_pipeline.core.exporters import export_youtube_metadata
+
+            res = export_youtube_metadata(
+                youtube_data=yt_data,
+                chapters_content=chapters_content,
+                chapters_list=chapters_list,
+                duration_seconds=120.5,
+                output_dir=out_dir,
+                parts_count=2,
+            )
+
+            # Check exported files exist
+            for f in ["metadata.json", "video_metadata.json", "description.txt", "tags.txt", "pinned_comment.txt"]:
+                self.assertTrue((out_dir / f).exists(), f"{f} should exist")
+
+            # Check description replaced {{CHAPTERS}}
+            desc_text = (out_dir / "description.txt").read_text(encoding="utf-8")
+            self.assertNotIn("{{CHAPTERS}}", desc_text)
+            self.assertIn("00:15 Part 1: The Pitch", desc_text)
+
+            # Check metadata.json fields
+            import json
+            meta = json.loads((out_dir / "metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["parts_count"], 2)
+            self.assertEqual(meta["category_id"], "27")
+            self.assertIn("generated_timestamp", meta)
+            self.assertEqual(meta["duration_seconds"], 120.5)
+
+            # Check pinned comment
+            pinned = (out_dir / "pinned_comment.txt").read_text(encoding="utf-8")
+            self.assertIn("Interview Practice Lesson", pinned)
+            self.assertIn("00:15 Part 1: The Pitch", pinned)
+
+    def test_invalid_chapters_omits_and_warns(self):
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            yt_data = {
+                "title": "Too Few Chapters Lesson",
+                "description": "Session intro.\n\n{{CHAPTERS}}\n\nThanks!",
+                "tags": ["practice"],
+            }
+            # Only 2 chapters -> invalid (< 3)
+            chapters_list = [
+                {"time": "00:00", "title": "Intro", "seconds": 0.0},
+                {"time": "00:20", "title": "Part 1", "seconds": 20.0},
+            ]
+            chapters_content = "00:00 Intro\n00:20 Part 1"
+
+            from shadowing_pipeline.core.exporters import export_youtube_metadata
+
+            res = export_youtube_metadata(
+                youtube_data=yt_data,
+                chapters_content=chapters_content,
+                chapters_list=chapters_list,
+                duration_seconds=40.0,
+                output_dir=out_dir,
+                parts_count=1,
+            )
+
+            desc_text = (out_dir / "description.txt").read_text(encoding="utf-8")
+            self.assertNotIn("{{CHAPTERS}}", desc_text)
+            # Should have omitted the chapters
+            self.assertNotIn("00:20 Part 1", desc_text)
+
+
 if __name__ == "__main__":
     unittest.main()

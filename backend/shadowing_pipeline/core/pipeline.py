@@ -143,14 +143,16 @@ class ShadowingVideoPipeline:
 
         yt_meta_paths = {}
         if script.youtube:
+            parts_cnt = len([s for s in script.segments if getattr(s, "type", "") == "section_title"])
             yt_meta_paths = export_youtube_metadata(
                 youtube_data=script.youtube,
                 chapters_content=chapters_txt,
                 chapters_list=formatted_chapters,
                 duration_seconds=total_duration,
                 output_dir=out_path,
+                parts_count=parts_cnt,
             )
-            print(f"✅ YouTube metadata exported to {out_path / 'video_metadata.json'}")
+            print(f"✅ YouTube metadata exported to {out_path / 'metadata.json'}")
 
         # 4. Assemble Master Audio & Pre-compute Waveform Bars
         print("🎵 Assembling master audio track...")

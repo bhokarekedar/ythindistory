@@ -29,3 +29,8 @@
 - **Changes**: Added `show_part_counter`, `show_overall_progress`, and `show_speaker_labels` toggles to `config.json`. In `visual_engine.py`, rendered subtle "Part N of M" badge at top-right, thin 5px video progress bar along top, and distinct speaker name pill badges ("Emma" for Speaker A, "Alex" for Speaker B) with custom colors. Anchored Speaker A left and Speaker B +80px right for dialogue and shadow_pair. In `video_renderer.py`, streamed global video progress fraction.
 - **Testing**: Added `TestPhase6PartProgressAndMultiVoice` in `test_enhancements.py`; validated layout coordinates shift for Speaker B and verified pixel colors for top progress bar.
 - **Status**: Completed, 30/30 unit tests green.
+
+## Phase 7: Chapters and YouTube Metadata Export (Feature 6)
+- **Changes**: In `exporters.py`, upgraded `export_youtube_metadata()` to generate `metadata.json`, `video_metadata.json`, `description.txt`, `tags.txt`, and `pinned_comment.txt`. Enforces YouTube chapter rules (00:00 start, at least 3 chapters, each at least 10s apart); replaces `{{CHAPTERS}}` or safely omits with warning if requirements are not met.
+- **Testing**: Added `TestPhase7ChaptersAndMetadataExport` in `test_enhancements.py` covering valid export and invalid chapter omissions.
+- **Status**: Completed, 32/32 unit tests green.
