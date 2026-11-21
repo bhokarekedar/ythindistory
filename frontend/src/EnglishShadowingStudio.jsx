@@ -80,7 +80,20 @@ const sampleScript = {
     { "id": "p2_02", "type": "shadow", "text": "In my last job, I managed a team of 5.", "spoken": "In my last job, I managed a team of five." },
 
     { "id": "outro_01", "type": "narration", "text": "Excellent work. Keep practicing, and most importantly, keep speaking English." }
-  ]
+  ],
+  "settings": {
+    "voices": {
+      "speaker_a": { "voice_id": "af_bella", "speed": 0.85 },
+      "speaker_b": { "voice_id": "am_adam", "speed": 0.85 },
+      "teacher": { "voice_id": "af_heart", "speed": 0.85 }
+    },
+    "voice_speaker_a": "af_bella",
+    "voice_speaker_b": "am_adam",
+    "voice_teacher": "af_heart",
+    "speed_speaker_a": 0.85,
+    "speed_speaker_b": 0.85,
+    "speed": 0.85
+  }
 };
 
 export default function EnglishShadowingStudio() {
@@ -307,21 +320,21 @@ export default function EnglishShadowingStudio() {
       const s = p.settings || {};
       const v = s.voices || {};
       return {
+        speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_bella',
+        speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : (s.speed_speaker_a !== undefined ? s.speed_speaker_a : 0.85),
+        speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_adam',
+        speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : (s.speed_speaker_b !== undefined ? s.speed_speaker_b : 0.85),
         teacherVoice: v.teacher?.voice_id || s.voice_teacher || 'af_heart',
         teacherSpeed: v.teacher?.speed !== undefined ? v.teacher.speed : (s.speed !== undefined ? s.speed : 0.85),
-        speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_bella',
-        speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : 0.85,
-        speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_adam',
-        speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : 0.85,
       };
     } catch (_) {
       return {
-        teacherVoice: 'af_heart',
-        teacherSpeed: 0.85,
         speakerAVoice: 'af_bella',
         speakerASpeed: 0.85,
         speakerBVoice: 'am_adam',
         speakerBSpeed: 0.85,
+        teacherVoice: 'af_heart',
+        teacherSpeed: 0.85,
       };
     }
   };
@@ -331,23 +344,25 @@ export default function EnglishShadowingStudio() {
       const parsed = JSON.parse(scriptJson);
       parsed.settings = parsed.settings || {};
       parsed.settings.voices = parsed.settings.voices || {
-        teacher: { voice_id: 'af_heart', speed: 0.85 },
         speaker_a: { voice_id: 'af_bella', speed: 0.85 },
-        speaker_b: { voice_id: 'am_adam', speed: 0.85 }
+        speaker_b: { voice_id: 'am_adam', speed: 0.85 },
+        teacher: { voice_id: 'af_heart', speed: 0.85 }
       };
       if (!parsed.settings.voices[role]) {
         parsed.settings.voices[role] = {};
       }
       parsed.settings.voices[role][key] = value;
 
-      // Keep legacy keys in sync
+      // Keep flat legacy keys in sync
       if (role === 'teacher') {
         if (key === 'voice_id') parsed.settings.voice_teacher = value;
         if (key === 'speed') parsed.settings.speed = value;
       } else if (role === 'speaker_a') {
         if (key === 'voice_id') parsed.settings.voice_speaker_a = value;
+        if (key === 'speed') parsed.settings.speed_speaker_a = value;
       } else if (role === 'speaker_b') {
         if (key === 'voice_id') parsed.settings.voice_speaker_b = value;
+        if (key === 'speed') parsed.settings.speed_speaker_b = value;
       }
 
       setScriptJson(JSON.stringify(parsed, null, 2));
@@ -908,17 +923,10 @@ export default function EnglishShadowingStudio() {
             const vSet = getVoiceSettings();
             const speakers = [
               {
-                role: 'teacher',
-                label: '🧑‍🏫 Teacher',
-                sub: 'Narrator & Lead',
-                accentColor: '#fb923c',
-                currentVoice: vSet.teacherVoice,
-                currentSpeed: vSet.teacherSpeed,
-              },
-              {
                 role: 'speaker_a',
                 label: '👩 Speaker A',
-                sub: 'Emma (Left)',
+                sub: 'Emma • Left Dialogue Speaker',
+                defaultId: 'af_bella',
                 accentColor: '#38bdf8',
                 currentVoice: vSet.speakerAVoice,
                 currentSpeed: vSet.speakerASpeed,
@@ -926,10 +934,20 @@ export default function EnglishShadowingStudio() {
               {
                 role: 'speaker_b',
                 label: '👨 Speaker B',
-                sub: 'Alex (Right)',
+                sub: 'Alex • Right Dialogue Speaker',
+                defaultId: 'am_adam',
                 accentColor: '#c084fc',
                 currentVoice: vSet.speakerBVoice,
                 currentSpeed: vSet.speakerBSpeed,
+              },
+              {
+                role: 'teacher',
+                label: '🧑‍🏫 Teacher',
+                sub: 'Lead Teacher & Narrator',
+                defaultId: 'af_heart',
+                accentColor: '#fb923c',
+                currentVoice: vSet.teacherVoice,
+                currentSpeed: vSet.teacherSpeed,
               }
             ];
 
@@ -945,15 +963,15 @@ export default function EnglishShadowingStudio() {
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '13px', color: '#fb923c', fontWeight: '800' }}>
-                      🎙️ Kokoro TTS Voice Studio
+                    <span style={{ fontSize: '13px', color: '#38bdf8', fontWeight: '800' }}>
+                      🎙️ Voice & Pace Studio: Speaker A & Speaker B
                     </span>
                     <span style={{ fontSize: '11px', color: '#71717a' }}>
-                      (Teacher, Speaker A & Speaker B)
+                      (Includes Teacher)
                     </span>
                   </div>
                   <span style={{ fontSize: '11px', color: '#a1a1aa' }}>
-                    Select voice & pace • Click 🔊 Sample to preview audio live
+                    Select voice & pace • Click 🔊 Sample to test before generating
                   </span>
                 </div>
 
@@ -965,7 +983,7 @@ export default function EnglishShadowingStudio() {
                         key={spk.role}
                         style={{
                           background: '#27272a',
-                          border: `1px solid ${spk.accentColor}33`,
+                          border: `1px solid ${spk.accentColor}44`,
                           borderRadius: '8px',
                           padding: '10px 12px',
                           display: 'flex',
@@ -1001,7 +1019,8 @@ export default function EnglishShadowingStudio() {
                               display: 'flex',
                               alignItems: 'center',
                               gap: '4px',
-                              transition: 'all 0.2s'
+                              transition: 'all 0.2s',
+                              boxShadow: isPlaying ? `0 0 10px ${spk.accentColor}` : 'none'
                             }}
                           >
                             <span>{isPlaying ? '⏳' : '🔊'}</span>
@@ -1031,7 +1050,7 @@ export default function EnglishShadowingStudio() {
                           >
                             {KOKORO_VOICE_OPTIONS.map((opt) => (
                               <option key={opt.id} value={opt.id}>
-                                {opt.id} — {opt.name}
+                                {opt.id} — {opt.name} {opt.id === spk.defaultId ? '(Default)' : ''}
                               </option>
                             ))}
                           </select>
@@ -1070,6 +1089,32 @@ export default function EnglishShadowingStudio() {
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Active Configuration Summary */}
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '6px',
+                  background: '#09090b',
+                  border: '1px solid #27272a',
+                  borderRadius: '6px',
+                  padding: '7px 12px',
+                  fontSize: '11px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ color: '#4ade80', fontWeight: '800' }}>✓ Active Voice Config:</span>
+                    <span>
+                      <strong style={{ color: '#38bdf8' }}>Speaker A:</strong> {vSet.speakerAVoice} ({vSet.speakerASpeed}x) •{' '}
+                      <strong style={{ color: '#c084fc' }}>Speaker B:</strong> {vSet.speakerBVoice} ({vSet.speakerBSpeed}x) •{' '}
+                      <strong style={{ color: '#fb923c' }}>Teacher:</strong> {vSet.teacherVoice} ({vSet.teacherSpeed}x)
+                    </span>
+                  </div>
+                  <span style={{ color: '#71717a', fontSize: '11px' }}>
+                    Auto-saved to script settings • Used for full video & reel generation
+                  </span>
                 </div>
               </div>
             );

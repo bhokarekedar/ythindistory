@@ -96,6 +96,16 @@ class ShadowingVideoPipeline:
                 self.timeline_builder.voices_config.setdefault("speaker_a", {})["voice_id"] = script_settings["voice_speaker_a"]
             if "voice_speaker_b" in script_settings:
                 self.timeline_builder.voices_config.setdefault("speaker_b", {})["voice_id"] = script_settings["voice_speaker_b"]
+            if "speed_speaker_a" in script_settings:
+                try:
+                    self.timeline_builder.voices_config.setdefault("speaker_a", {})["speed"] = float(script_settings["speed_speaker_a"])
+                except (ValueError, TypeError):
+                    pass
+            if "speed_speaker_b" in script_settings:
+                try:
+                    self.timeline_builder.voices_config.setdefault("speaker_b", {})["speed"] = float(script_settings["speed_speaker_b"])
+                except (ValueError, TypeError):
+                    pass
             if "speed" in script_settings:
                 try:
                     self.timeline_builder.voices_config.setdefault("teacher", {})["speed"] = float(script_settings["speed"])
