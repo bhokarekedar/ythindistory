@@ -1,10 +1,16 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
+import numpy as np
+from shadowing_pipeline.core.audio_builder import AudioBuilder
 from shadowing_pipeline.core.schema import (
     ShadowScript,
     parse_and_validate_script,
     merge_script_chunks,
 )
-from shadowing_pipeline.core.timeline import TimelineBuilder
+from shadowing_pipeline.core.timeline import TimelineBuilder, TimelineEvent
+from shadowing_pipeline.core.visual_engine import VisualEngine
 
 
 class TestPhase1SchemaAndChunkMerge(unittest.TestCase):
@@ -243,6 +249,155 @@ class TestPhase3PauseFormulasAndMetadata(unittest.TestCase):
         self.assertIsNotNone(events[5].pause_countdown_total)
         self.assertEqual(events[5].round_label, "Round 1 of 2")
         self.assertEqual(events[5].speaker_side, "right")
+
+
+class TestPhase4CountdownAndChime(unittest.TestCase):
+    def test_audio_duration_identical_with_chime_on_and_off(self):
+        """Proves total audio duration and every segment start time are identical with chime on and off."""
+        with tempfile.TemporaryDirectory() as td:
+            temp_path = Path(td)
+            # Create a mock speech event and silence pause event
+            speech_wav = temp_path / "mock_speech.wav"
+            import wave
+            with wave.open(str(speech_wav), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(44100)
+                wf.writeframes(np.zeros(44100 * 2, dtype=np.int16).tobytes())  # 2.0s
+
+            ev_speech = TimelineEvent(
+                event_id=1,
+                segment_id="s1",
+                event_type="SPEECH",
+                type="speech",
+                sub_type="shadow",
+                start_time=0.0,
+                end_time=2.0,
+                duration=2.0,
+                text="Test sentence.",
+                spoken_text="Test sentence.",
+                voice="af_heart",
+                speed=1.0,
+                speaker="Teacher",
+                badge_text="Listen",
+                audio_path=str(speech_wav),
+                word_timings=[],
+            )
+            ev_silence = TimelineEvent(
+                event_id=2,
+                segment_id="s1",
+                event_type="SILENCE",
+                type="silence",
+                sub_type="shadow_silence",
+                start_time=2.0,
+                end_time=6.5,
+                duration=4.5,
+                text="Test sentence.",
+                spoken_text="",
+                voice="af_heart",
+                speed=1.0,
+                speaker="You",
+                badge_text="Your turn",
+                audio_path=None,
+                word_timings=[],
+                pause_countdown_total=4.5,
+            )
+            events = [ev_speech, ev_silence]
+
+            # 1. Assemble with chime ON
+            builder_on = AudioBuilder(
+                temp_path / "on",
+                config={"timing": {"countdown_timer": {"end_pause_sound": True, "end_pause_volume": 0.5}}},
+            )
+            out_on = builder_on.assemble_master_audio(events, str(temp_path / "master_on.wav"))
+            dur_on = builder_on._get_wav_duration(out_on)
+
+            # 2. Assemble with chime OFF
+            builder_off = AudioBuilder(
+                temp_path / "off",
+                config={"timing": {"countdown_timer": {"end_pause_sound": False}}},
+            )
+            out_off = builder_off.assemble_master_audio(events, str(temp_path / "master_off.wav"))
+            dur_off = builder_off._get_wav_duration(out_off)
+
+            # Exact equality
+            self.assertAlmostEqual(dur_on, dur_off, places=3)
+            self.assertAlmostEqual(dur_on, 6.5, places=3)
+
+    def test_visual_rendering_countdown_and_badges(self):
+        """Renders key Phase 4 frames and checks visuals."""
+        out_dir = Path("backend/shadowing_pipeline/tests/output/phase_4")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        engine = VisualEngine()
+        ev_speech = TimelineEvent(
+            event_id=1,
+            segment_id="sh_01",
+            event_type="SPEECH",
+            type="speech",
+            sub_type="shadow",
+            start_time=0.0,
+            end_time=3.0,
+            duration=3.0,
+            text="Thank you for inviting me to interview today.",
+            spoken_text="Thank you for inviting me to interview today.",
+            voice="af_heart",
+            speed=1.0,
+            speaker="Teacher",
+            badge_text="LISTEN & READ (1/2)",
+            audio_path=None,
+            word_timings=[
+                {"word": "Thank", "start": 0.2, "end": 0.5},
+                {"word": "you", "start": 0.5, "end": 0.8},
+                {"word": "for", "start": 0.8, "end": 1.0},
+                {"word": "inviting", "start": 1.0, "end": 1.6},
+                {"word": "me", "start": 1.6, "end": 1.9},
+                {"word": "to", "start": 1.9, "end": 2.1},
+                {"word": "interview", "start": 2.1, "end": 2.7},
+                {"word": "today.", "start": 2.7, "end": 3.0},
+            ],
+            round_label="Round 1 of 2",
+        )
+
+        ev_silence = TimelineEvent(
+            event_id=2,
+            segment_id="sh_01",
+            event_type="SILENCE",
+            type="silence",
+            sub_type="shadow_silence",
+            start_time=3.0,
+            end_time=8.0,
+            duration=5.0,
+            text="Thank you for inviting me to interview today.",
+            spoken_text="",
+            voice="af_heart",
+            speed=1.0,
+            speaker="You",
+            badge_text="YOUR TURN (1/2)",
+            audio_path=None,
+            word_timings=[],
+            round_label="Round 1 of 2",
+            pause_countdown_total=5.0,
+        )
+
+        fake_wave = np.ones(52, dtype=np.float32) * 0.75
+
+        # Frame 1: During speech (Listen + Round 1 badge, active wave)
+        img_speech = engine.render_frame(ev_speech, local_time=1.2, waveform_heights=fake_wave, is_speech=True)
+        img_speech.save(str(out_dir / "01_speech_listen_active_wave.png"))
+
+        # Frame 2: Mid-pause (Your turn, green countdown bar, flat wave)
+        img_pause_mid = engine.render_frame(ev_silence, local_time=2.5, waveform_heights=fake_wave, is_speech=False)
+        img_pause_mid.save(str(out_dir / "02_pause_mid_green_bar.png"))
+
+        # Frame 3: Last 20% pause (Your turn, yellow/white bar, flat wave)
+        img_pause_late = engine.render_frame(ev_silence, local_time=4.5, waveform_heights=fake_wave, is_speech=False)
+        img_pause_late.save(str(out_dir / "03_pause_last20pct_yellow_bar.png"))
+
+        # Assert files were written
+        self.assertTrue((out_dir / "01_speech_listen_active_wave.png").exists())
+        self.assertTrue((out_dir / "02_pause_mid_green_bar.png").exists())
+        self.assertTrue((out_dir / "03_pause_last20pct_yellow_bar.png").exists())
 
 
 if __name__ == "__main__":

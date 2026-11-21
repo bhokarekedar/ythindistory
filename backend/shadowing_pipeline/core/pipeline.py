@@ -35,8 +35,8 @@ class ShadowingVideoPipeline:
         self.audio_provider = AudioProvider(
             custom_tts=custom_tts, custom_transcribe=custom_transcribe
         )
-        self.timeline_builder = TimelineBuilder(self.audio_provider)
-        self.visual_engine = VisualEngine(theme_path)
+        self.timeline_builder = TimelineBuilder(self.audio_provider, config=self.config)
+        self.visual_engine = VisualEngine(theme_path, app_config=self.config)
         self.video_renderer = VideoRenderer(self.visual_engine)
 
     def run(
@@ -154,7 +154,7 @@ class ShadowingVideoPipeline:
 
         # 4. Assemble Master Audio & Pre-compute Waveform Bars
         print("🎵 Assembling master audio track...")
-        audio_builder = AudioBuilder(temp_dir=temp_dir)
+        audio_builder = AudioBuilder(temp_dir=temp_dir, config=self.config)
         master_audio_path = audio_builder.assemble_master_audio(events, master_wav)
 
         print("📊 Extracting audio waveform envelope...")

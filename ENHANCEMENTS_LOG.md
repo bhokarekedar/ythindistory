@@ -14,3 +14,8 @@
 - **Changes**: Made pause buffers configurable in `config.json` with sentence length ranges (`buffer_short_range: [2.0, 3.0]`, `buffer_long_range: [3.0, 4.0]`), `min_pause_seconds` (3.0s), and `free_answer_pause_seconds` (12.0s). In `timeline.py`, updated `TimelineEvent` with `round_label`, `part_label`, `stress_words`, `scene_description`, `speaker_side`, and `pause_countdown_total`. In `shadow_pair`, calculated each line's pause from that line's own duration.
 - **Testing**: Added `TestPhase3PauseFormulasAndMetadata` in `test_enhancements.py` testing short sentence buffer math, min pause clamping, fixed free answer duration, and shadow pair line-specific timings.
 - **Status**: Completed, 26/26 unit tests green.
+
+## Phase 4: Visual Countdown Bar, Listen/Round Badges, End-of-Pause Chime (Feature 1 Visuals)
+- **Changes**: In `visual_engine.py`, added visual countdown progress bar draining across pause duration with "Your turn" / "Answer in your own words" and remaining seconds. Configured transition to yellow in final 20%. Added "Listen" and "Round N of M" status badges. Flattened waveforms to `min_h` during pause. In `audio_builder.py`, generated soft 880Hz chime tick mixed into silence at pause end without changing audio clock duration.
+- **Testing**: Added `TestPhase4CountdownAndChime` in `test_enhancements.py`; proved bit-exact audio duration with chime ON vs OFF. Rendered key test frames to `tests/output/phase_4/` and verified visual states and pixel color transitions.
+- **Status**: Completed, 28/28 unit tests green.

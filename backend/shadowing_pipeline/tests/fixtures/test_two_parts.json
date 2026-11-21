@@ -1,0 +1,97 @@
+{
+  "title": "Master English Job Interview: Shadowing Practice",
+  "youtube": {
+    "title": "Practice English For Your Next Job Interview (Full Shadowing Lesson)",
+    "title_alternatives": [
+      "Job Interview English: Repeat After Me Training",
+      "Speak Confident English in Interviews | Shadowing Method",
+      "How to Answer Interview Questions fluently in English"
+    ],
+    "description": "Improve your interview English with shadowing practice!\n\n{{CHAPTERS}}\n\n#EnglishPractice #Shadowing #JobInterview",
+    "tags": [
+      "english interview", "shadowing practice", "learn english",
+      "job interview tips", "english speaking", "business english",
+      "repeat after me", "english conversation", "esl speaking",
+      "english vocabulary", "fluency practice", "daily english",
+      "english listening", "english phrases", "spoken english"
+    ],
+    "hashtags": ["#EnglishSpeaking", "#Shadowing", "#JobInterview"],
+    "thumbnail_text": "INTERVIEW ENGLISH SHADOWING",
+    "category_id": "27"
+  },
+  "shorts": [
+    {
+      "title": "Top Interview Hook Short",
+      "hook_text": "Answer 'Tell me about yourself' like a pro!",
+      "segment_ids": ["sh_01", "sh_02"],
+      "description": "Quick interview answer formula #shorts #learnenglish"
+    }
+  ],
+  "segments": [
+    {
+      "id": "intro_sec",
+      "type": "section_title",
+      "text": "Part 1: The Elevator Pitch",
+      "spoken": "Part one. The Elevator Pitch.",
+      "chapter": true,
+      "scene": "A modern glass office building lobby with professional reception"
+    },
+    {
+      "id": "sh_01",
+      "type": "shadow",
+      "text": "Thank you for inviting me to interview today.",
+      "spoken": "Thank you for inviting me to interview today.",
+      "stress": ["inviting", "interview"],
+      "repeat": 2
+    },
+    {
+      "id": "dialogue_01",
+      "type": "dialogue",
+      "speaker": "Interviewer",
+      "text": "We are very glad to meet you. Please take a seat.",
+      "spoken": "We are very glad to meet you. Please take a seat."
+    },
+    {
+      "id": "pair_01",
+      "type": "shadow_pair",
+      "repeat": 2,
+      "lines": [
+        {
+          "voice": "speaker_a",
+          "text": "How long have you worked in project management?",
+          "spoken": "How long have you worked in project management?",
+          "stress": ["long", "management"]
+        },
+        {
+          "voice": "speaker_b",
+          "text": "I have led technical projects for over five years.",
+          "spoken": "I have led technical projects for over five years.",
+          "stress": ["led", "five"]
+        }
+      ]
+    },
+    {
+      "id": "sec_02",
+      "type": "section_title",
+      "text": "Part 2: Behavioral Questions",
+      "spoken": "Part two. Behavioral Questions.",
+      "chapter": true,
+      "scene": "A bright conference room with people having a friendly discussion"
+    },
+    {
+      "id": "free_01",
+      "type": "free_answer",
+      "text": "What is your greatest professional strength?",
+      "spoken": "What is your greatest professional strength?",
+      "stress": ["greatest", "strength"]
+    },
+    {
+      "id": "sh_02",
+      "type": "shadow",
+      "text": "I always deliver high quality results under tight deadlines.",
+      "spoken": "I always deliver high quality results under tight deadlines.",
+      "stress": ["deliver", "deadlines"],
+      "repeat": 2
+    }
+  ]
+}

@@ -8,15 +8,19 @@ import os
 import subprocess
 import wave
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Optional, Tuple
 import numpy as np
 from shadowing_pipeline.core.timeline import TimelineEvent
 
 
 class AudioBuilder:
-    def __init__(self, temp_dir: Path):
+    def __init__(self, temp_dir: Path, config: Optional[Dict] = None):
         self.temp_dir = Path(temp_dir)
         self.temp_dir.mkdir(parents=True, exist_ok=True)
+        self.config = config or {}
+        ct_cfg = self.config.get("timing", {}).get("countdown_timer", {})
+        self.chime_enabled = bool(ct_cfg.get("end_pause_sound", True))
+        self.chime_volume = float(ct_cfg.get("end_pause_volume", 0.5))
 
     def assemble_master_audio(
         self, events: List[TimelineEvent], output_path: str
@@ -58,7 +62,10 @@ class AudioBuilder:
             else:
                 # Explicit silence event
                 if ev.duration > 0.01:
-                    silence_wav = self._generate_silence(ev.duration, f"silence_{silence_idx}")
+                    is_pause_ev = (ev.sub_type == "shadow_silence")
+                    silence_wav = self._generate_silence(
+                        ev.duration, f"silence_{silence_idx}", is_pause=is_pause_ev
+                    )
                     lines.append(f"file '{silence_wav}'")
                     silence_idx += 1
                     current_clock += ev.duration
@@ -89,26 +96,34 @@ class AudioBuilder:
         )
         return output_wav
 
-    def _generate_silence(self, duration: float, name_tag: str) -> str:
-        """Generates a pure silence WAV file of the exact duration."""
-        silence_file = self.temp_dir / f"{name_tag}_{duration:.3f}.wav"
+    def _generate_silence(
+        self, duration: float, name_tag: str, is_pause: bool = False
+    ) -> str:
+        """Generates a WAV file of exact duration, with optional soft end-of-pause chime."""
+        suffix = "_chime" if (is_pause and self.chime_enabled and duration >= 0.5) else ""
+        silence_file = self.temp_dir / f"{name_tag}_{duration:.3f}{suffix}.wav"
         if not silence_file.exists():
-            cmd = [
-                "ffmpeg",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                f"anullsrc=r=44100:cl=mono",
-                "-t",
-                f"{duration:.3f}",
-                "-c:a",
-                "pcm_s16le",
-                str(silence_file),
-            ]
-            subprocess.run(
-                cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
-            )
+            sample_rate = 44100
+            total_samples = int(round(duration * sample_rate))
+            samples = np.zeros(total_samples, dtype=np.int16)
+
+            if is_pause and self.chime_enabled and duration >= 0.5:
+                # Soft tick / chime at the end of the pause
+                chime_len = int(0.12 * sample_rate)  # 120ms gentle tick
+                if total_samples >= chime_len:
+                    t = np.linspace(0, 0.12, chime_len, endpoint=False)
+                    envelope = np.exp(-t * 35.0)
+                    tone = np.sin(2 * np.pi * 900.0 * t) * envelope
+                    tick_samples = (tone * self.chime_volume * 16000.0).astype(np.int16)
+                    start_idx = total_samples - chime_len
+                    samples[start_idx:total_samples] = tick_samples
+
+            with wave.open(str(silence_file), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sample_rate)
+                wf.writeframes(samples.tobytes())
+
         return str(silence_file.resolve())
 
     def _get_wav_duration(self, wav_path: str) -> float:

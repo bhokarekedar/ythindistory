@@ -25,13 +25,27 @@ DEFAULT_THEME_PATH = PACKAGE_DIR / "config" / "theme.json"
 
 
 class VisualEngine:
-    def __init__(self, theme_config_path: Optional[str] = None):
+    def __init__(
+        self,
+        theme_config_path: Optional[str] = None,
+        app_config: Optional[Dict] = None,
+    ):
         cfg_path = Path(theme_config_path) if theme_config_path else DEFAULT_THEME_PATH
         if not cfg_path.exists():
             cfg_path = DEFAULT_THEME_PATH
 
         with open(cfg_path, "r", encoding="utf-8") as f:
             self.theme = json.load(f)
+
+        self.config = app_config or {}
+        if not self.config:
+            default_app_cfg = PACKAGE_DIR / "config" / "config.json"
+            if default_app_cfg.exists():
+                try:
+                    with open(default_app_cfg, "r", encoding="utf-8") as f:
+                        self.config = json.load(f)
+                except Exception:
+                    self.config = {}
 
         self.width = self.theme["canvas"]["width"]
         self.height = self.theme["canvas"]["height"]
@@ -338,21 +352,28 @@ class VisualEngine:
         is_speech: bool,
     ):
         """Renders speech/shadow sentence with badge, text card, and word pill highlighting."""
-        # 1. Top Status Badge
-        badge_text = event.badge_text
-        badge_bg = (
-            tuple(self.theme["badges"]["listen"]["bg_color"])
-            if is_speech
-            else tuple(self.theme["badges"]["your_turn"]["bg_color"])
-        )
-        if "QUESTION" in badge_text or "ANSWER" in badge_text:
-            badge_bg = tuple(self.theme["badges"]["free_answer"]["bg_color"])
-        elif event.sub_type == "dialogue":
+        # 1. Top Status Badges
+        ct_cfg = self.config.get("timing", {}).get("countdown_timer", {})
+        timer_enabled = ct_cfg.get("enabled", True)
+
+        if is_speech:
+            main_label = "Listen"
+            badge_bg = tuple(self.theme["badges"]["listen"]["bg_color"])
+        else:
+            if "QUESTION" in (event.badge_text or "") or "ANSWER" in (event.badge_text or "") or event.sub_type == "free_answer":
+                main_label = "Answer in your own words"
+                badge_bg = tuple(self.theme["badges"]["free_answer"]["bg_color"])
+            else:
+                main_label = "Your turn"
+                badge_bg = tuple(self.theme["badges"]["your_turn"]["bg_color"])
+
+        if event.sub_type == "dialogue":
+            main_label = "Dialogue"
             badge_bg = tuple(self.theme["badges"]["dialogue"]["bg_color"])
 
         bx = self.theme["layout"]["margin_left"]
         by = 130
-        bbox = self.font_badge.getbbox(badge_text)
+        bbox = self.font_badge.getbbox(main_label)
         bw = (bbox[2] - bbox[0]) + 44
         bh = (bbox[3] - bbox[1]) + 28
 
@@ -371,7 +392,7 @@ class VisualEngine:
             width=2,
         )
 
-        # 2. Top Status Badge (Drawn on top with centered anchor and balanced padding)
+        # 2. Top Status Badges (Main action badge + optional round badge)
         draw.rounded_rectangle(
             [bx, by, bx + bw, by + bh],
             radius=14,
@@ -379,11 +400,31 @@ class VisualEngine:
         )
         draw.text(
             (bx + bw / 2, by + bh / 2),
-            badge_text,
+            main_label,
             font=self.font_badge,
             fill=(255, 255, 255),
             anchor="mm",
         )
+
+        curr_bx = bx + bw + 14
+        if event.round_label:
+            r_bbox = self.font_badge.getbbox(event.round_label)
+            r_bw = (r_bbox[2] - r_bbox[0]) + 36
+            r_bh = bh
+            draw.rounded_rectangle(
+                [curr_bx, by, curr_bx + r_bw, by + r_bh],
+                radius=14,
+                fill=(45, 35, 30, 210),
+                outline=(255, 255, 255, 120),
+                width=1,
+            )
+            draw.text(
+                (curr_bx + r_bw / 2, by + r_bh / 2),
+                event.round_label,
+                font=self.font_badge,
+                fill=(255, 255, 255),
+                anchor="mm",
+            )
 
         # 3. Words and Pill Highlighting
         normal_col = tuple(self.theme["colors"]["text_normal"])
@@ -477,6 +518,56 @@ class VisualEngine:
 
                 global_w_idx += 1
 
+        # 4. Countdown Progress Bar during pause
+        if not is_speech and timer_enabled:
+            total_pause = float(event.pause_countdown_total or event.duration or 3.0)
+            rem_time = max(0.0, total_pause - local_time)
+            frac = max(0.0, min(1.0, rem_time / total_pause if total_pause > 0 else 0.0))
+
+            p_cfg = self.theme.get("progressbar", {})
+            px = p_cfg.get("x", self.theme["layout"]["margin_left"])
+            py = p_cfg.get("y", 800)
+            pw = p_cfg.get("width", 1080)
+            ph = p_cfg.get("height", 18)
+
+            # Background bar
+            draw.rounded_rectangle(
+                [px, py, px + pw, py + ph],
+                radius=ph // 2,
+                fill=tuple(p_cfg.get("bg_color", [255, 255, 255, 80])),
+            )
+
+            # Fill bar (changes color in last 20% to yellow/white)
+            col_start = tuple(ct_cfg.get("bar_color_start", [74, 222, 128]))
+            col_end = tuple(ct_cfg.get("bar_color_end_20pct", [253, 224, 71]))
+            fill_col = col_end if frac <= 0.20 else col_start
+
+            fill_w = int(round(pw * frac))
+            if fill_w > 0:
+                draw.rounded_rectangle(
+                    [px, py, px + fill_w, py + ph],
+                    radius=ph // 2,
+                    fill=fill_col + (240,),
+                )
+
+            # Countdown labels: "Your turn" / "Answer in your own words" and remaining seconds
+            bar_lbl = "Answer in your own words" if "Answer" in main_label else "Your turn"
+            draw.text(
+                (px + 4, py - 28),
+                bar_lbl.upper(),
+                font=self.font_small,
+                fill=(255, 255, 255, 240),
+            )
+            if ct_cfg.get("show_seconds", True):
+                sec_text = f"{int(math.ceil(rem_time))}s"
+                draw.text(
+                    (px + pw - 4, py - 28),
+                    sec_text,
+                    font=self.font_small,
+                    fill=fill_col + (255,),
+                    anchor="ra",
+                )
+
     def _render_waveform(
         self, draw: ImageDraw.ImageDraw, bar_heights: np.ndarray, is_speech: bool
     ):
@@ -498,7 +589,8 @@ class VisualEngine:
         )
 
         for i in range(num_bars):
-            val = float(bar_heights[i]) if i < len(bar_heights) else 0.0
+            # Animate only during audio; keep flat at min_height during pause
+            val = float(bar_heights[i]) if (i < len(bar_heights) and is_speech) else 0.0
             h = min_h + val * (max_h - min_h)
             bx0 = start_x + i * (bar_w + gap)
             by0 = by - h
