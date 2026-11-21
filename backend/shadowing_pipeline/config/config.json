@@ -44,6 +44,10 @@
   "pronunciation": {
     "Wi-Fi": "why fye",
     "SIM": "sim"
+  },
+  "visual": {
+    "stress_highlighting": true,
+    "show_part_progress": true
   }
 }
 

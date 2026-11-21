@@ -13,6 +13,7 @@ Renders 1920x1080 frames with:
 import json
 import math
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
@@ -431,6 +432,15 @@ class VisualEngine:
         dimmed_col = tuple(self.theme["colors"]["text_dimmed"])
         pill_bg_col = tuple(self.theme["colors"]["pill_bg"])
         pill_txt_col = tuple(self.theme["colors"]["pill_text"])
+        stress_col = tuple(self.theme["colors"].get("stress_color", [225, 110, 15]))
+        stress_enabled = self.config.get("visual", {}).get("stress_highlighting", True)
+
+        stress_clean_set = set()
+        if stress_enabled and event.stress_words:
+            for sw in event.stress_words:
+                c_sw = re.sub(r"^[^\w]+|[^\w]+$", "", str(sw)).lower()
+                if c_sw:
+                    stress_clean_set.add(c_sw)
 
         # Determine currently spoken word and past-spoken progress during speech
         active_word_idx = -1
@@ -477,9 +487,14 @@ class VisualEngine:
                 ww = item["w"]
                 wh = item["h"]
 
+                clean_w = re.sub(r"^[^\w]+|[^\w]+$", "", w_str).lower()
+                is_stress = clean_w in stress_clean_set
+
                 if not is_speech:
                     # In "Your Turn" pause: all words are clear and readable
-                    draw.text((wx, wy), w_str, font=self.font_main, fill=normal_col)
+                    # Stress words remain highlighted in stress_color
+                    col = stress_col if is_stress else normal_col
+                    draw.text((wx, wy), w_str, font=self.font_main, fill=col)
                 else:
                     if global_w_idx == active_word_idx:
                         # ACTIVE CURRENT WORD: Stable line-based pill enclosing entire word vertically
@@ -501,20 +516,26 @@ class VisualEngine:
                             radius=14,
                             fill=(0, 0, 0, 25),
                         )
+                        # When spoken word is ALSO a stress word, white pill stays, with accent stress border
+                        pill_border = stress_col if is_stress else (255, 235, 180, 255)
                         draw.rounded_rectangle(
                             pill_rect,
                             radius=14,
                             fill=pill_bg_col + (255,),
-                            outline=(255, 235, 180, 255),
-                            width=2,
+                            outline=pill_border,
+                            width=3 if is_stress else 2,
                         )
-                        draw.text((wx, wy), w_str, font=self.font_main, fill=pill_txt_col)
+                        # Pill text color: warm stress accent if stress, else pill_txt_col
+                        text_pill_col = stress_col if is_stress else pill_txt_col
+                        draw.text((wx, wy), w_str, font=self.font_main, fill=text_pill_col)
                     elif global_w_idx <= last_spoken_idx:
-                        # Already spoken: clearly visible normal color
-                        draw.text((wx, wy), w_str, font=self.font_main, fill=normal_col)
+                        # Already spoken: stress words keep stress color, others normal color
+                        col = stress_col if is_stress else normal_col
+                        draw.text((wx, wy), w_str, font=self.font_main, fill=col)
                     else:
-                        # Future word: dimmed until reached
-                        draw.text((wx, wy), w_str, font=self.font_main, fill=dimmed_col)
+                        # Future word: dimmed unless stress word
+                        col = stress_col if is_stress else dimmed_col
+                        draw.text((wx, wy), w_str, font=self.font_main, fill=col)
 
                 global_w_idx += 1
 

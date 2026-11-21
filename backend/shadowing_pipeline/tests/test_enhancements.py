@@ -400,5 +400,77 @@ class TestPhase4CountdownAndChime(unittest.TestCase):
         self.assertTrue((out_dir / "03_pause_last20pct_yellow_bar.png").exists())
 
 
+class TestPhase5StressWordHighlighting(unittest.TestCase):
+    def test_stress_highlighting_visuals(self):
+        out_dir = Path("backend/shadowing_pipeline/tests/output/phase_5")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        engine = VisualEngine()
+        ev_speech = TimelineEvent(
+            event_id=10,
+            segment_id="sh_01",
+            event_type="SPEECH",
+            type="speech",
+            sub_type="shadow",
+            start_time=0.0,
+            end_time=3.0,
+            duration=3.0,
+            text="Thank you for inviting me to interview today.",
+            spoken_text="Thank you for inviting me to interview today.",
+            voice="af_heart",
+            speed=1.0,
+            speaker="Teacher",
+            badge_text="LISTEN & READ (1/2)",
+            audio_path=None,
+            round_label="Round 1 of 2",
+            stress_words=["inviting", "interview"],
+            word_timings=[
+                {"word": "Thank", "start": 0.2, "end": 0.5},
+                {"word": "you", "start": 0.5, "end": 0.8},
+                {"word": "for", "start": 0.8, "end": 1.0},
+                {"word": "inviting", "start": 1.0, "end": 1.6},
+                {"word": "me", "start": 1.6, "end": 1.9},
+                {"word": "to", "start": 1.9, "end": 2.1},
+                {"word": "interview", "start": 2.1, "end": 2.7},
+                {"word": "today.", "start": 2.7, "end": 3.0},
+            ],
+        )
+
+        ev_silence = TimelineEvent(
+            event_id=11,
+            segment_id="sh_01",
+            event_type="SILENCE",
+            type="silence",
+            sub_type="shadow_silence",
+            start_time=3.0,
+            end_time=8.0,
+            duration=5.0,
+            text="Thank you for inviting me to interview today.",
+            spoken_text="",
+            voice="af_heart",
+            speed=1.0,
+            speaker="You",
+            badge_text="YOUR TURN (1/2)",
+            audio_path=None,
+            word_timings=[],
+            round_label="Round 1 of 2",
+            stress_words=["inviting", "interview"],
+            pause_countdown_total=5.0,
+        )
+
+        fake_wave = np.ones(52, dtype=np.float32) * 0.5
+
+        # Frame 1: Speaking a stress word ("inviting" at local_time=1.3s)
+        img_stress_active = engine.render_frame(ev_speech, local_time=1.3, waveform_heights=fake_wave, is_speech=True)
+        img_stress_active.save(str(out_dir / "01_stress_word_active_pill.png"))
+
+        # Frame 2: During learner pause: stress words remain highlighted in stress_color
+        img_stress_pause = engine.render_frame(ev_silence, local_time=2.0, waveform_heights=fake_wave, is_speech=False)
+        img_stress_pause.save(str(out_dir / "02_stress_words_in_pause.png"))
+
+        self.assertTrue((out_dir / "01_stress_word_active_pill.png").exists())
+        self.assertTrue((out_dir / "02_stress_words_in_pause.png").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

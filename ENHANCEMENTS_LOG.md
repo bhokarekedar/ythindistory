@@ -19,3 +19,8 @@
 - **Changes**: In `visual_engine.py`, added visual countdown progress bar draining across pause duration with "Your turn" / "Answer in your own words" and remaining seconds. Configured transition to yellow in final 20%. Added "Listen" and "Round N of M" status badges. Flattened waveforms to `min_h` during pause. In `audio_builder.py`, generated soft 880Hz chime tick mixed into silence at pause end without changing audio clock duration.
 - **Testing**: Added `TestPhase4CountdownAndChime` in `test_enhancements.py`; proved bit-exact audio duration with chime ON vs OFF. Rendered key test frames to `tests/output/phase_4/` and verified visual states and pixel color transitions.
 - **Status**: Completed, 28/28 unit tests green.
+
+## Phase 5: Visual Stress Word Highlighting (Feature 2)
+- **Changes**: Added `stress_color` to `theme.json` and toggle `stress_highlighting` in `config.json`. In `visual_engine.py`, implemented case-insensitive and punctuation-agnostic word matching for stress words. During speech, stress words retain warm accent color; when actively spoken, the white pill background remains with stress accent border and text. During pauses, stress words remain highlighted in `stress_color`.
+- **Testing**: Added `TestPhase5StressWordHighlighting` in `test_enhancements.py`. Rendered and verified key test frames in `tests/output/phase_5/`.
+- **Status**: Completed, 29/29 unit tests green.
