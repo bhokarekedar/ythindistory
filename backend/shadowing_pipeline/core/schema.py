@@ -481,3 +481,21 @@ def merge_script_chunks(chunk1: dict, chunk2: dict) -> dict:
     merged["shorts"] = list(c1_shorts) + list(c2_shorts)
 
     return merged
+
+
+def merge_chunks(
+    chunk1_path: Union[str, Path],
+    chunk2_path: Union[str, Path],
+    out_path: Union[str, Path],
+) -> dict:
+    """Reads chunk 1 and chunk 2 JSON files, merges them, writes to out_path, and returns merged dict."""
+    with open(chunk1_path, "r", encoding="utf-8") as f:
+        c1 = json.load(f)
+    with open(chunk2_path, "r", encoding="utf-8") as f:
+        c2 = json.load(f)
+    merged = merge_script_chunks(c1, c2)
+    out_p = Path(out_path).resolve()
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_p, "w", encoding="utf-8") as f:
+        json.dump(merged, f, indent=2, ensure_ascii=False)
+    return merged

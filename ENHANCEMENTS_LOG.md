@@ -44,3 +44,13 @@
 - **Changes**: Created `shorts_generator.py` with `ShortsGenerator` and `export_all_shorts()`. Renders 1080x1920 vertical format reusing cached audio and whisper timestamps without recalling TTS. Features top hook text banner, centered text card with active pill highlighting, lower-third illustration, animated waveforms, draining pause countdown, and bottom channel call-to-action. Handles missing segment IDs gracefully by logging an error and skipping. Wired into `pipeline.py`.
 - **Testing**: Added `TestPhase9ShortsExport` in `test_enhancements.py`; verified vertical frame rendering (1080x1920) and non-crashing missing segment ID handling.
 - **Status**: Completed, 36/36 unit tests green.
+
+## Phase 10: Production Readiness (Rendering Workflow - Feature 9)
+- **Changes**:
+  - Implemented `resume=True` in `VideoRenderer` to verify and skip already-rendered outputs via ffprobe duration checks.
+  - Implemented `preview_part` in `pipeline.py` to filter and render a single chosen part at fast preset speeds.
+  - Added live single-line ETA and fps rendering progress in terminal.
+  - Added `merge_chunks(chunk1_path, chunk2_path, out_path)` utility to merge script JSON chunks effortlessly.
+  - Confirmed audio and whisper alignment caching based on voice + text hash.
+- **Testing**: Added `TestPhase10ProductionReadiness` in `test_enhancements.py` testing merge chunks helper, resume verification, and preview part filtering.
+- **Status**: Completed, 39/39 unit tests green.

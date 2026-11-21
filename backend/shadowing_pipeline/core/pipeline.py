@@ -30,10 +30,20 @@ class ShadowingVideoPipeline:
     def __init__(
         self,
         theme_path: Optional[str] = None,
+        config_path: Optional[str] = None,
         custom_tts: Optional[Callable[[str, str], str]] = None,
         custom_transcribe: Optional[Callable[[str], List[Dict]]] = None,
     ):
         self.theme_path = theme_path
+        cfg_p = Path(config_path) if config_path else (PACKAGE_DIR / "config" / "config.json")
+        self.config = {}
+        if cfg_p.exists():
+            try:
+                with open(cfg_p, "r", encoding="utf-8") as f:
+                    self.config = json.load(f)
+            except Exception:
+                self.config = {}
+
         self.audio_provider = AudioProvider(
             custom_tts=custom_tts, custom_transcribe=custom_transcribe
         )
@@ -47,13 +57,15 @@ class ShadowingVideoPipeline:
         output_dir: str = "output",
         video_filename: Optional[str] = None,
         preview: bool = False,
+        preview_part: Optional[int] = None,
+        resume: bool = True,
         auto_upload: bool = False,
         privacy: str = "private",
         progress_callback: Optional[Callable[[int, int, float], None]] = None,
     ) -> Dict[str, Any]:
         """Runs the complete script-to-video generation pipeline.
 
-        Returns a dictionary of output paths: video, srt, timeline.
+        Supports resume, preview_part for single-part fast checking, and full exports.
         """
         out_path = Path(output_dir).resolve()
         out_path.mkdir(parents=True, exist_ok=True)
@@ -68,7 +80,19 @@ class ShadowingVideoPipeline:
                 with open(script_input, "r", encoding="utf-8") as f:
                     raw_dict = json.load(f)
         else:
-            raw_dict = script_input
+            raw_dict = copy.deepcopy(script_input)
+
+        preview_mode = preview or (preview_part is not None)
+        if preview_part is not None:
+            # Filter script segments to only the chosen part
+            all_segs = raw_dict.get("segments", [])
+            sec_indices = [i for i, s in enumerate(all_segs) if s.get("type") == "section_title"]
+            if sec_indices:
+                p_idx = max(1, min(len(sec_indices), preview_part)) - 1
+                start_i = sec_indices[p_idx]
+                end_i = sec_indices[p_idx + 1] if p_idx + 1 < len(sec_indices) else len(all_segs)
+                raw_dict["segments"] = all_segs[start_i:end_i]
+                print(f"🔍 Preview Part {preview_part}: filtered to {len(raw_dict['segments'])} segments")
 
         print("🔍 Validating script schema and content...")
         from shadowing_pipeline.core.validator import validate_script_content
@@ -115,10 +139,14 @@ class ShadowingVideoPipeline:
         )
 
         # File naming
-        base_name = video_filename or (
-            "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in script.title)
-            + ("_preview" if preview else "")
-        )
+        raw_title = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in script.title)
+        if preview_part is not None:
+            suffix = f"_part{preview_part}_preview"
+        elif preview:
+            suffix = "_preview"
+        else:
+            suffix = ""
+        base_name = video_filename or (raw_title + suffix)
         final_mp4 = str(out_path / f"{base_name}.mp4")
         final_srt = str(out_path / f"{base_name}.srt")
         final_json = str(out_path / f"{base_name}_timeline.json")
@@ -186,6 +214,8 @@ class ShadowingVideoPipeline:
             amplitude_matrix=amplitude_matrix,
             output_mp4=final_mp4,
             progress_callback=progress_callback,
+            resume=resume,
+            preview_mode=preview_mode,
         )
         elapsed = time.time() - start_time
         fps_render = (

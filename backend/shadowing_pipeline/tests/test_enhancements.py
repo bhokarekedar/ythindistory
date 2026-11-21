@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -785,6 +786,112 @@ class TestPhase9ShortsExport(unittest.TestCase):
             res = generator.generate_short(s_item, all_events=[], out_path=out_mp4)
             self.assertIsNone(res)
             self.assertFalse(out_mp4.exists())
+
+
+class TestPhase10ProductionReadiness(unittest.TestCase):
+    def test_merge_chunks_helper(self):
+        with tempfile.TemporaryDirectory() as td:
+            temp_path = Path(td)
+            c1_file = temp_path / "chunk1.json"
+            c2_file = temp_path / "chunk2.json"
+            out_file = temp_path / "merged.json"
+
+            c1_data = {
+                "title": "Interview English",
+                "youtube": {"title": "YT", "description": "D {{CHAPTERS}}"},
+                "shorts": [{"title": "Short 1", "hook_text": "H1", "segment_ids": ["s1"]}],
+                "segments": [{"id": "s1", "type": "shadow", "text": "Sentence one."}],
+            }
+            c2_data = {
+                "shorts": [{"title": "Short 2", "hook_text": "H2", "segment_ids": ["s2"]}],
+                "segments": [{"id": "s2", "type": "shadow", "text": "Sentence two."}],
+            }
+
+            import json
+            c1_file.write_text(json.dumps(c1_data), encoding="utf-8")
+            c2_file.write_text(json.dumps(c2_data), encoding="utf-8")
+
+            from shadowing_pipeline.core.schema import merge_chunks
+
+            merged = merge_chunks(c1_file, c2_file, out_file)
+            self.assertTrue(out_file.exists())
+            self.assertEqual(len(merged["segments"]), 2)
+            self.assertEqual(len(merged["shorts"]), 2)
+            self.assertEqual(merged["segments"][1]["id"], "s2")
+
+    def test_resume_skips_already_rendered_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            temp_path = Path(td)
+            dummy_mp4 = temp_path / "already_done.mp4"
+            # Create a mock 1-second mp4 file via ffmpeg
+            cmd = [
+                "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=orange:s=320x240:d=1.0",
+                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1.0",
+                "-c:v", "libx264", "-c:a", "aac", str(dummy_mp4)
+            ]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+            engine = VisualEngine()
+            from shadowing_pipeline.core.video_renderer import VideoRenderer
+            renderer = VideoRenderer(engine)
+
+            ev = TimelineEvent(
+                event_id=1, segment_id="s1", event_type="SPEECH", type="speech", sub_type="shadow",
+                start_time=0.0, end_time=1.0, duration=1.0, text="T", spoken_text="T",
+                voice="af_heart", speed=1.0, speaker="Teacher", badge_text="L", audio_path=None, word_timings=[]
+            )
+
+            # When resume=True and duration matches, returns immediately without re-encoding
+            res_path = renderer.render_video(
+                events=[ev],
+                master_audio_path="/tmp/fake.wav",
+                amplitude_matrix=np.zeros((30, 52), dtype=np.float32),
+                output_mp4=str(dummy_mp4),
+                resume=True,
+            )
+            self.assertEqual(Path(res_path).resolve(), dummy_mp4.resolve())
+
+    def test_preview_part_filters_correctly(self):
+        script_dict = {
+            "title": "Two Part Script",
+            "segments": [
+                {"id": "sec_01", "type": "section_title", "text": "Part 1: Intro", "spoken": "Part 1"},
+                {"id": "sh_01", "type": "shadow", "text": "Sentence A."},
+                {"id": "sec_02", "type": "section_title", "text": "Part 2: Practice", "spoken": "Part 2"},
+                {"id": "sh_02", "type": "shadow", "text": "Sentence B."},
+            ],
+        }
+        from shadowing_pipeline.core.pipeline import ShadowingVideoPipeline
+        pipeline = ShadowingVideoPipeline()
+
+        # Test previewing part 2 only
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            # Use mock tts and transcribe
+            def mock_tts(text, voice):
+                p = out_dir / "t.wav"
+                import wave
+                with wave.open(str(p), "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(44100)
+                    wf.writeframes(np.zeros(44100, dtype=np.int16).tobytes())
+                return str(p)
+
+            def mock_trans(path):
+                return [{"word": "Sentence", "start": 0.1, "end": 0.5}, {"word": "B.", "start": 0.5, "end": 1.0}]
+
+            pipeline.audio_provider.custom_tts = mock_tts
+            pipeline.audio_provider.custom_transcribe = mock_trans
+
+            res = pipeline.run(
+                script_input=script_dict,
+                output_dir=str(out_dir),
+                preview_part=2,
+            )
+            # Should have rendered base_name_part2_preview.mp4
+            self.assertIn("part2_preview", res["video"])
+            self.assertTrue(Path(res["video"]).exists())
 
 
 if __name__ == "__main__":
