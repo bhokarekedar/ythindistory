@@ -87,5 +87,75 @@ class TestPhase1SchemaAndChunkMerge(unittest.TestCase):
         self.assertEqual(merged["shorts"][1]["title"], "Short B")
 
 
+class TestPhase2ScriptValidator(unittest.TestCase):
+    def test_validator_detects_blocking_errors(self):
+        from shadowing_pipeline.core.validator import validate_script_content
+
+        # Missing spoken for section title chapter
+        bad_script_1 = {
+            "title": "Bad 1",
+            "segments": [
+                {"id": "sec1", "type": "section_title", "text": "Part 1: Office", "chapter": True}
+            ],
+        }
+        rep1 = validate_script_content(bad_script_1)
+        self.assertFalse(rep1.is_valid)
+        self.assertTrue(any("missing required 'spoken'" in e for e in rep1.errors))
+
+        # Missing spoken on currency ($50)
+        bad_script_2 = {
+            "title": "Bad 2",
+            "segments": [
+                {"id": "p1", "type": "shadow", "text": "I paid $50 for this book."}
+            ],
+        }
+        rep2 = validate_script_content(bad_script_2)
+        self.assertFalse(rep2.is_valid)
+        self.assertTrue(any("currency ($)" in e for e in rep2.errors))
+
+        # Duplicate ID
+        bad_script_3 = {
+            "title": "Bad 3",
+            "segments": [
+                {"id": "same_id", "type": "narration", "text": "Hello."},
+                {"id": "same_id", "type": "shadow", "text": "Repeat this."},
+            ],
+        }
+        rep3 = validate_script_content(bad_script_3)
+        self.assertFalse(rep3.is_valid)
+        self.assertTrue(any("Duplicate segment id" in e for e in rep3.errors))
+
+        # shadow_pair with < 2 lines
+        bad_script_4 = {
+            "title": "Bad 4",
+            "segments": [
+                {"id": "sp1", "type": "shadow_pair", "lines": [{"text": "Single line"}]}
+            ],
+        }
+        rep4 = validate_script_content(bad_script_4)
+        self.assertFalse(rep4.is_valid)
+        self.assertTrue(any("must contain at least 2 lines" in e for e in rep4.errors))
+
+    def test_validator_detects_warnings(self):
+        from shadowing_pipeline.core.validator import validate_script_content
+
+        script = {
+            "title": "Valid With Warnings",
+            "segments": [
+                {
+                    "id": "s1",
+                    "type": "shadow",
+                    "text": "The weather is very pleasant today.",
+                    "stress": ["rainy"],  # 'rainy' not in text!
+                }
+            ],
+        }
+        rep = validate_script_content(script, config={"expected_shadow_lines": 50})
+        self.assertTrue(rep.is_valid)  # Still valid (warnings do not block)
+        self.assertTrue(any("stress word 'rainy' not found" in w for w in rep.warnings))
+        self.assertTrue(any("Shadow line count (1) is below expected" in w for w in rep.warnings))
+        self.assertTrue(any("Estimated script duration" in w for w in rep.warnings))
+
+
 if __name__ == "__main__":
     unittest.main()

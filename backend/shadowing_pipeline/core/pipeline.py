@@ -68,7 +68,16 @@ class ShadowingVideoPipeline:
         else:
             raw_dict = script_input
 
-        print("🔍 Validating script schema...")
+        print("🔍 Validating script schema and content...")
+        from shadowing_pipeline.core.validator import validate_script_content
+        val_report = validate_script_content(raw_dict, config=getattr(self.timeline_builder, "config", None))
+        print(val_report.format_report())
+        if not val_report.is_valid:
+            raise ValueError(
+                f"Script Validation Failed with {len(val_report.errors)} blocking error(s):\n- "
+                + "\n- ".join(val_report.errors)
+            )
+
         # The video renderer must ignore "youtube" completely
         try:
             script = parse_and_validate_script(raw_dict)
