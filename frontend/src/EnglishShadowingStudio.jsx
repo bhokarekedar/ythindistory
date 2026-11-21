@@ -107,6 +107,9 @@ export default function EnglishShadowingStudio() {
   const [formatSuccess, setFormatSuccess] = useState(false);
   const [showMetaPreview, setShowMetaPreview] = useState(false);
 
+  // Output Video Format Mode: 'longform' (16:9) or 'reel' (9:16)
+  const [videoTargetMode, setVideoTargetMode] = useState('longform');
+
   // AI Script QA Auditor States
   const [auditing, setAuditing] = useState(false);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
@@ -1374,94 +1377,218 @@ export default function EnglishShadowingStudio() {
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: '10px', marginTop: '6px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              disabled={loading || exportingMeta}
-              onClick={() => handleStartGeneration(false)}
-              style={{
-                flex: '2 1 200px',
-                background: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)',
-                color: '#fff',
-                border: 'none',
-                padding: '14px',
-                borderRadius: '10px',
-                fontWeight: '700',
-                fontSize: '15px',
-                cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
-                opacity: (loading || exportingMeta) ? 0.6 : 1,
-                boxShadow: '0 4px 14px rgba(234, 88, 12, 0.4)'
-              }}
-            >
-              Generate Video & Auto-Upload (Private)
-            </button>
+          {/* Output Format Selector: Longform vs Reel */}
+          <div style={{
+            background: '#18181b',
+            border: '1px solid #27272a',
+            borderRadius: '12px',
+            padding: '14px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '13px', fontWeight: '800', color: '#f4f4f5', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                🎯 Select Generation Target:
+              </span>
+              <span style={{ fontSize: '11px', color: '#a1a1aa' }}>
+                Choose whether to render Longform Video or Mobile Reel
+              </span>
+            </div>
 
-            <button
-              type="button"
-              disabled={loading || exportingMeta}
-              onClick={handleStartReelsGeneration}
-              title="Generate vertical 9:16 mobile videos (1080x1920) for the script shorts"
-              style={{
-                flex: '1.5 1 180px',
-                background: 'linear-gradient(135deg, #9333ea 0%, #db2777 100%)',
-                color: '#fff',
-                border: 'none',
-                padding: '14px 16px',
-                borderRadius: '10px',
-                fontWeight: '700',
-                fontSize: '14px',
-                cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
-                opacity: (loading || exportingMeta) ? 0.6 : 1,
-                boxShadow: '0 4px 14px rgba(219, 39, 119, 0.35)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px'
-              }}
-            >
-              <span>📱</span>
-              <span>Generate Reels / Shorts</span>
-            </button>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+              {/* Option 1: YouTube Longform */}
+              <div
+                onClick={() => setVideoTargetMode('longform')}
+                style={{
+                  cursor: 'pointer',
+                  background: videoTargetMode === 'longform' ? 'rgba(234, 88, 12, 0.14)' : '#27272a',
+                  border: videoTargetMode === 'longform' ? '2px solid #ea580c' : '1px solid #3f3f46',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '5px',
+                  transition: 'all 0.2s ease',
+                  boxShadow: videoTargetMode === 'longform' ? '0 0 16px rgba(234, 88, 12, 0.3)' : 'none'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '14px', fontWeight: '800', color: videoTargetMode === 'longform' ? '#fb923c' : '#f4f4f5', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>🎬</span>
+                    <span>1. YouTube Longform</span>
+                  </span>
+                  <span style={{
+                    fontSize: '11px',
+                    fontWeight: '700',
+                    background: videoTargetMode === 'longform' ? '#ea580c' : '#3f3f46',
+                    color: '#fff',
+                    padding: '2px 8px',
+                    borderRadius: '8px'
+                  }}>
+                    16:9 Landscape
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: '11px', color: '#a1a1aa', lineHeight: '1.4' }}>
+                  Renders full 15–20 min horizontal video with teacher narration, shadow practice, chapters, waveform & auto-upload.
+                </p>
+              </div>
 
-            <button
-              type="button"
-              disabled={loading || exportingMeta}
-              onClick={handleExportMetadata}
-              style={{
-                flex: '1 1 140px',
-                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                color: '#fff',
-                border: 'none',
-                padding: '14px 16px',
-                borderRadius: '10px',
-                fontWeight: '700',
-                fontSize: '14px',
-                cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
-                opacity: (loading || exportingMeta) ? 0.6 : 1,
-                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.3)'
-              }}
-            >
-              {exportingMeta ? 'Exporting...' : '📄 Export Metadata'}
-            </button>
+              {/* Option 2: Instagram Reel / YouTube Shorts */}
+              <div
+                onClick={() => setVideoTargetMode('reel')}
+                style={{
+                  cursor: 'pointer',
+                  background: videoTargetMode === 'reel' ? 'rgba(219, 39, 119, 0.14)' : '#27272a',
+                  border: videoTargetMode === 'reel' ? '2px solid #db2777' : '1px solid #3f3f46',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '5px',
+                  transition: 'all 0.2s ease',
+                  boxShadow: videoTargetMode === 'reel' ? '0 0 16px rgba(219, 39, 119, 0.3)' : 'none'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '14px', fontWeight: '800', color: videoTargetMode === 'reel' ? '#f472b6' : '#f4f4f5', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>📱</span>
+                    <span>2. Reel / Shorts</span>
+                  </span>
+                  <span style={{
+                    fontSize: '11px',
+                    fontWeight: '700',
+                    background: videoTargetMode === 'reel' ? '#db2777' : '#3f3f46',
+                    color: '#fff',
+                    padding: '2px 8px',
+                    borderRadius: '8px'
+                  }}>
+                    9:16 Vertical
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: '11px', color: '#a1a1aa', lineHeight: '1.4' }}>
+                  Renders 1080x1920 mobile reels from the script's shorts plan with hook header, clean gradient, and CTA card.
+                </p>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              disabled={loading || exportingMeta}
-              onClick={() => handleStartGeneration(true)}
-              style={{
-                background: '#27272a',
-                color: '#e4e4e7',
-                border: '1px solid #3f3f46',
-                padding: '14px 16px',
-                borderRadius: '10px',
-                fontWeight: '600',
-                fontSize: '13px',
-                cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
-                opacity: (loading || exportingMeta) ? 0.6 : 1
-              }}
-            >
-              Fast Preview (5 Segments)
-            </button>
+            {/* Dynamic Action Buttons based on chosen mode */}
+            <div style={{ display: 'flex', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
+              {videoTargetMode === 'longform' ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={loading || exportingMeta}
+                    onClick={() => handleStartGeneration(false)}
+                    style={{
+                      flex: '2 1 220px',
+                      background: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)',
+                      color: '#fff',
+                      border: 'none',
+                      padding: '14px 18px',
+                      borderRadius: '10px',
+                      fontWeight: '700',
+                      fontSize: '15px',
+                      cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
+                      opacity: (loading || exportingMeta) ? 0.6 : 1,
+                      boxShadow: '0 4px 14px rgba(234, 88, 12, 0.4)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    <span>🎬</span>
+                    <span>Generate Longform Video & Auto-Upload (Private)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={loading || exportingMeta}
+                    onClick={handleExportMetadata}
+                    style={{
+                      flex: '1 1 140px',
+                      background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                      color: '#fff',
+                      border: 'none',
+                      padding: '14px 16px',
+                      borderRadius: '10px',
+                      fontWeight: '700',
+                      fontSize: '14px',
+                      cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
+                      opacity: (loading || exportingMeta) ? 0.6 : 1,
+                      boxShadow: '0 4px 14px rgba(2, 132, 199, 0.3)'
+                    }}
+                  >
+                    {exportingMeta ? 'Exporting...' : '📄 Export Metadata'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={loading || exportingMeta}
+                    onClick={() => handleStartGeneration(true)}
+                    style={{
+                      background: '#27272a',
+                      color: '#e4e4e7',
+                      border: '1px solid #3f3f46',
+                      padding: '14px 16px',
+                      borderRadius: '10px',
+                      fontWeight: '600',
+                      fontSize: '13px',
+                      cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
+                      opacity: (loading || exportingMeta) ? 0.6 : 1
+                    }}
+                  >
+                    Fast Preview (5 Segments)
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={loading || exportingMeta}
+                    onClick={handleStartReelsGeneration}
+                    style={{
+                      flex: '2 1 240px',
+                      background: 'linear-gradient(135deg, #9333ea 0%, #db2777 100%)',
+                      color: '#fff',
+                      border: 'none',
+                      padding: '14px 20px',
+                      borderRadius: '10px',
+                      fontWeight: '700',
+                      fontSize: '15px',
+                      cursor: (loading || exportingMeta) ? 'not-allowed' : 'pointer',
+                      opacity: (loading || exportingMeta) ? 0.6 : 1,
+                      boxShadow: '0 4px 16px rgba(219, 39, 119, 0.4)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    <span>📱</span>
+                    <span>Generate Reels / Shorts (9:16 Vertical)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setVideoTargetMode('longform')}
+                    style={{
+                      background: '#27272a',
+                      color: '#cbd5e1',
+                      border: '1px solid #3f3f46',
+                      padding: '14px 16px',
+                      borderRadius: '10px',
+                      fontWeight: '600',
+                      fontSize: '13px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Switch to Longform 🎬
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
