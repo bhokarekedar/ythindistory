@@ -717,5 +717,75 @@ class TestPhase8SceneIllustrations(unittest.TestCase):
                 test_scene_file.unlink()
 
 
+class TestPhase9ShortsExport(unittest.TestCase):
+    def test_vertical_frame_rendering(self):
+        out_dir = Path("backend/shadowing_pipeline/tests/output/phase_9")
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        from shadowing_pipeline.core.shorts_generator import ShortsGenerator
+
+        generator = ShortsGenerator()
+        ev = TimelineEvent(
+            event_id=40,
+            segment_id="sh_01",
+            event_type="SPEECH",
+            type="speech",
+            sub_type="shadow",
+            start_time=0.0,
+            end_time=3.0,
+            duration=3.0,
+            text="Thank you for inviting me to interview today.",
+            spoken_text="Thank you for inviting me to interview today.",
+            voice="af_heart",
+            speed=1.0,
+            speaker="Teacher",
+            badge_text="LISTEN",
+            audio_path=None,
+            word_timings=[
+                {"word": "Thank", "start": 0.2, "end": 0.5},
+                {"word": "you", "start": 0.5, "end": 0.8},
+                {"word": "for", "start": 0.8, "end": 1.0},
+                {"word": "inviting", "start": 1.0, "end": 1.6},
+                {"word": "me", "start": 1.6, "end": 1.9},
+                {"word": "to", "start": 1.9, "end": 2.1},
+                {"word": "interview", "start": 2.1, "end": 2.7},
+                {"word": "today.", "start": 2.7, "end": 3.0},
+            ],
+            stress_words=["inviting", "interview"],
+        )
+
+        fake_wave = np.ones(40, dtype=np.float32) * 0.5
+        img = generator.render_vertical_frame(
+            hook_text="How to answer Tell Me About Yourself!",
+            event=ev,
+            local_time=1.2,
+            is_speech=True,
+            wf_bars=fake_wave,
+        )
+
+        out_img_path = out_dir / "01_vertical_short_frame.png"
+        img.save(str(out_img_path))
+        self.assertTrue(out_img_path.exists())
+        self.assertEqual(img.size, (1080, 1920))
+
+    def test_missing_segment_id_skips_without_crashing(self):
+        from shadowing_pipeline.core.shorts_generator import ShortsGenerator, ShortsItem
+
+        generator = ShortsGenerator()
+        s_item = ShortsItem(
+            title="Short Missing Segment",
+            hook_text="Test Hook",
+            segment_ids=["missing_segment_id_404"],
+            description="A short with non-existent segment id",
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            out_mp4 = Path(td) / "short_missing.mp4"
+            # Should log error and return None without crashing
+            res = generator.generate_short(s_item, all_events=[], out_path=out_mp4)
+            self.assertIsNone(res)
+            self.assertFalse(out_mp4.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

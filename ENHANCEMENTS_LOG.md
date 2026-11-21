@@ -39,3 +39,8 @@
 - **Changes**: Created `scene_manager.py` with `generate_scene_image()` (appends `segment_id | prompt` to `scenes/prompts.txt`) and `load_and_prepare_scene_image()`. In `visual_engine.py`, implemented custom scene image resolution from `scenes/` folder per part with rounded corners, falling back gracefully to the default character without ever obscuring text. Wired prompt logging into `pipeline.py`.
 - **Testing**: Added `TestPhase8SceneIllustrations` in `test_enhancements.py`; validated prompt file output and verified custom image rendering and fallback in `tests/output/phase_8/`.
 - **Status**: Completed, 34/34 unit tests green.
+
+## Phase 9: YouTube Shorts Export (Feature 7)
+- **Changes**: Created `shorts_generator.py` with `ShortsGenerator` and `export_all_shorts()`. Renders 1080x1920 vertical format reusing cached audio and whisper timestamps without recalling TTS. Features top hook text banner, centered text card with active pill highlighting, lower-third illustration, animated waveforms, draining pause countdown, and bottom channel call-to-action. Handles missing segment IDs gracefully by logging an error and skipping. Wired into `pipeline.py`.
+- **Testing**: Added `TestPhase9ShortsExport` in `test_enhancements.py`; verified vertical frame rendering (1080x1920) and non-crashing missing segment ID handling.
+- **Status**: Completed, 36/36 unit tests green.

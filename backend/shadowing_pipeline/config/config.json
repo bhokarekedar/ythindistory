@@ -54,6 +54,11 @@
     "show_overall_progress": true,
     "show_speaker_labels": true,
     "show_scene_illustrations": true
+  },
+  "shorts": {
+    "enabled": true,
+    "hook_color": [255, 235, 100],
+    "end_card_text": "Full lesson on our channel"
   }
 }
 
