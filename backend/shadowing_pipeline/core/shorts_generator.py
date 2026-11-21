@@ -55,13 +55,8 @@ class ShortsGenerator:
         self.end_card_text = s_cfg.get("end_card_text", "Full lesson on our channel")
         self.base_background = self._create_vertical_background()
 
-        # Illustration
-        illus_path = PACKAGE_DIR / "assets" / "images" / "Gemini_Generated_Image_jlnpidjlnpidjlnp.png"
+        # Reel/Shorts videos use clean procedural gradient background only (no image background)
         self.illustration_img = None
-        if illus_path.exists():
-            im = Image.open(str(illus_path)).convert("RGBA")
-            im.thumbnail((440, 500), Image.Resampling.LANCZOS)
-            self.illustration_img = im
 
     def _create_vertical_background(self) -> Image.Image:
         """Creates vertical 1080x1920 gradient background."""
