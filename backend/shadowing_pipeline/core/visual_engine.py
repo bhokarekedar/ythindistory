@@ -79,6 +79,13 @@ class VisualEngine:
             self.theme["layout"]["logo_path"], max_size=(260, 100)
         )
 
+        # Dynamic character assets: Teacher (host/narration), Speaker A (Emma/interviewer), Speaker B (Alex/candidate)
+        self.characters: Dict[str, Optional[Image.Image]] = {
+            "teacher": self._load_character("teacher"),
+            "speaker_a": self._load_character("speaker_a"),
+            "speaker_b": self._load_character("speaker_b"),
+        }
+
         # Cache for word wrap layouts: event_id -> layout dict
         self._layout_cache: Dict[int, Dict[str, Any]] = {}
         # Cache for loaded scene images
@@ -113,6 +120,35 @@ class VisualEngine:
             img = Image.open(path).convert("RGBA")
             img.thumbnail(max_size, Image.Resampling.LANCZOS)
             return img
+        return None
+
+    def _load_character(self, role: str) -> Optional[Image.Image]:
+        """Loads transparent PNG character for teacher, speaker_a, or speaker_b."""
+        cand_names = [f"{role}.png", f"{role}.jpg"]
+        if role == "speaker_a":
+            cand_names.extend(["emma.png", "emma.jpg", "speaker_a_default.png"])
+        elif role == "speaker_b":
+            cand_names.extend(["alex.png", "alex.jpg", "speaker_b_default.png"])
+        elif role == "teacher":
+            cand_names.extend(["teacher_default.png", "host.png"])
+
+        cand_dirs = [
+            PACKAGE_DIR / "assets" / "characters",
+            PACKAGE_DIR / "assets" / "scenarios" / "interview",
+            PACKAGE_DIR / "assets" / "images",
+            Path("assets/characters"),
+            Path("backend/shadowing_pipeline/assets/characters"),
+        ]
+        for cdir in cand_dirs:
+            for cname in cand_names:
+                cpath = cdir / cname
+                if cpath.exists():
+                    try:
+                        im = Image.open(cpath).convert("RGBA")
+                        im.thumbnail((560, 680), Image.Resampling.LANCZOS)
+                        return im
+                    except Exception as e:
+                        logger.warning(f"Failed to load character {cpath}: {e}")
         return None
 
     def _create_base_background(self) -> Image.Image:
@@ -258,9 +294,20 @@ class VisualEngine:
                     self._scene_cache[cache_key] = loaded
                     return loaded
 
-        # Fallback to default illustration
-        self._scene_cache[cache_key] = self.illustration_img
-        return self.illustration_img
+        # Fallback to dynamic character illustration based on role/speaker
+        speaker = getattr(event, "speaker", "") or ""
+        side = getattr(event, "speaker_side", None)
+        spk_lower = speaker.lower()
+        if side == "left" or "speaker_a" in spk_lower or "emma" in spk_lower:
+            char_img = self.characters.get("speaker_a")
+        elif side == "right" or "speaker_b" in spk_lower or "alex" in spk_lower:
+            char_img = self.characters.get("speaker_b")
+        else:
+            char_img = self.characters.get("teacher")
+
+        resolved_img = char_img or self.illustration_img
+        self._scene_cache[cache_key] = resolved_img
+        return resolved_img
 
     def render_frame(
         self,
@@ -275,11 +322,23 @@ class VisualEngine:
         frame = self.base_background.copy()
         draw = ImageDraw.Draw(frame, "RGBA")
 
-        # 2. Right-side illustration (scene image or default character) & Bottom-Right logo
+        # 2. Right-side illustration (scene image or dynamic character) & Bottom-Right logo
         active_illus = self._resolve_scene_image(event) or self.illustration_img
         if active_illus:
             pos = tuple(self.theme["layout"]["illustration_pos"])
-            frame.paste(active_illus, pos, active_illus)
+            # Subtle breathing pulse during active speech (1.0 to 1.012 scale)
+            if is_speech and self.config.get("visual", {}).get("enable_character_pulse", True):
+                import math
+                pulse = 1.0 + 0.012 * math.sin(local_time * 2.8)
+                pw = int(round(active_illus.width * pulse))
+                ph = int(round(active_illus.height * pulse))
+                scaled_illus = active_illus.resize((pw, ph), Image.Resampling.BILINEAR)
+                dx = (pw - active_illus.width) // 2
+                dy = ph - active_illus.height
+                char_pos = (pos[0] - dx, pos[1] - dy)
+                frame.paste(scaled_illus, char_pos, scaled_illus)
+            else:
+                frame.paste(active_illus, pos, active_illus)
 
         if self.logo_img:
             pos = tuple(self.theme["layout"]["logo_pos"])

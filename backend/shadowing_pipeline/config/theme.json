@@ -5,7 +5,7 @@
     "fps": 30
   },
   "background": {
-    "image_path": "backend/shadowing_pipeline/assets/images/Gemini_Generated_Image_jlnpidjlnpidjlnp.png",
+    "image_path": "backend/shadowing_pipeline/assets/images/clean_peach_bg.png",
     "gradient_top": [255, 145, 40],
     "gradient_bottom": [255, 215, 75],
     "wave_color": [255, 255, 255, 35],
