@@ -112,6 +112,14 @@ class ShadowingVideoPipeline:
                 except (ValueError, TypeError):
                     pass
 
+        # Configure dynamic scenario if provided in script root or settings
+        scenario_id = raw_dict.get("scenario") or script_settings.get("scenario")
+        if scenario_id:
+            try:
+                self.visual_engine.set_scenario(scenario_id)
+            except Exception as e:
+                logger.warning(f"Failed to set scenario '{scenario_id}': {e}")
+
         # Auto-clean & heal segments before validation and rendering
         cleaned_segs = []
         for s in raw_dict.get("segments", []):

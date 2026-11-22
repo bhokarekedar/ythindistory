@@ -1,0 +1,455 @@
+{
+  "total": 50,
+  "scenarios": [
+    {
+      "id": "introducing_yourself",
+      "num": 1,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Introducing Yourself",
+      "parts": "Saying hello | Your name and where you're from | Your family | Your job or studies | Your hobbies | Asking about the other person",
+      "bg_prompt": "Clean modern warm peach and coral abstract room, soft studio lighting, cozy minimal desk and potted plant in background, 16:9 widescreen, 3D clay aesthetic, no people, no text"
+    },
+    {
+      "id": "greetings_polite_words",
+      "num": 2,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Greetings and Polite Words",
+      "parts": "Hello and goodbye | How are you? | Please, thank you, sorry | Meeting someone new | Polite requests | Making plans before you leave",
+      "bg_prompt": "Warm sunlit peach and pastel living room, minimal soft aesthetic, clean modern furniture, 16:9 widescreen, no people, no text"
+    },
+    {
+      "id": "numbers_time_dates",
+      "num": 3,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Numbers, Time and Dates",
+      "parts": "Counting and phone numbers | Telling the time | Days and months | Prices and money | Making an appointment | Changing plans and times",
+      "bg_prompt": "Soft peach and warm amber modern study room, wall calendar and minimalist clock on wall, warm lighting, 16:9, no people, no text"
+    },
+    {
+      "id": "family_friends",
+      "num": 4,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Family and Friends",
+      "parts": "Your family members | Describing people | Ages and birthdays | Talking about friends | Family traditions | Introducing someone to a friend",
+      "bg_prompt": "Cozy warm peach living room with soft sofa, pastel framed wall art, warm glowing lamp, 16:9 widescreen, no people, no text"
+    },
+    {
+      "id": "daily_routine",
+      "num": 5,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Daily Routine",
+      "parts": "Waking up | Getting ready | Going to work or school | Your day | Evening and chores | Talking about habits",
+      "bg_prompt": "Morning sunrise peach light shining into modern bedroom, neat organized desk, warm aesthetic, 16:9, no people, no text"
+    },
+    {
+      "id": "food_drinks",
+      "num": 6,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Food and Drinks",
+      "parts": "Likes and dislikes | Breakfast | Cooking at home | Offering food to a guest | Allergies and diets | Describing taste",
+      "bg_prompt": "Warm peach and coral modern kitchen dining area, wooden table, fruit bowl, clean bright aesthetic, 16:9, no people, no text"
+    },
+    {
+      "id": "home_rooms",
+      "num": 7,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Home and Rooms",
+      "parts": "Rooms in a house | Furniture and things | Where things are | Household chores | Describing your home | Inviting a guest",
+      "bg_prompt": "Bright warm peach interior of a contemporary cozy home, open floor plan, warm ambient daylight, 16:9, no people, no text"
+    },
+    {
+      "id": "clothes_colors_objects",
+      "num": 8,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Clothes, Colors and Describing Things",
+      "parts": "Colors and sizes | Clothes you wear | Describing objects | Comparing two things | Choosing a gift | Explaining what you want",
+      "bg_prompt": "Chic minimalist boutique wardrobe area, soft peach and pastel shelving, organized neat aesthetic, 16:9, no people, no text"
+    },
+    {
+      "id": "weather_seasons",
+      "num": 9,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "Weather and Seasons",
+      "parts": "Today's weather | Seasons | Hot and cold | Rain and plans | Weather small talk | Weather and travel plans",
+      "bg_prompt": "Scenic large window overlooking gentle seasons and soft sky, warm peach room interior, daylight, 16:9, no people, no text"
+    },
+    {
+      "id": "when_you_dont_understand",
+      "num": 10,
+      "group": "A",
+      "level": "A1 to A2",
+      "title": "When You Don't Understand",
+      "parts": "Asking someone to repeat | Asking them to slow down | Asking what a word means | Checking you understood | Interrupting politely | Following a fast conversation",
+      "bg_prompt": "Quiet warm peach library learning nook, cozy bookshelves, soft glowing lamp, calm focus aesthetic, 16:9, no people, no text"
+    },
+    {
+      "id": "restaurant",
+      "num": 11,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Restaurant English",
+      "parts": "Booking a table | Reading the menu | Ordering | Special requests | Problems with your order | Paying and tipping",
+      "bg_prompt": "Warm ambient modern restaurant interior, soft bokeh pendant lights, neatly set wooden tables, peach and amber tones, 16:9, no people, no text"
+    },
+    {
+      "id": "grocery_shopping",
+      "num": 12,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Grocery Shopping",
+      "parts": "Finding items | Asking staff for help | Quantities and weights | At the checkout | Price or quality problems | Returns and receipts",
+      "bg_prompt": "Bright clean modern grocery organic market aisle, neatly arranged produce, soft peach and warm lighting, 16:9, no people, no text"
+    },
+    {
+      "id": "clothes_shopping",
+      "num": 13,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Clothes Shopping",
+      "parts": "Looking around | Asking for sizes | Trying things on | Comparing prices | Discounts | Returns and exchanges",
+      "bg_prompt": "Modern stylish clothing store interior, neat hangers, warm peach glow, elegant boutique shelves, 16:9, no people, no text"
+    },
+    {
+      "id": "public_transport",
+      "num": 14,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Public Transport",
+      "parts": "Buying a ticket | Finding the platform | Asking which bus | Delays | Wrong stop | Getting help",
+      "bg_prompt": "Modern clean metro transit station concourse, warm sunrise light through glass, sleek architectural lines, 16:9, no people, no text"
+    },
+    {
+      "id": "taxi_ride_apps",
+      "num": 15,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Taxi and Ride Apps",
+      "parts": "Booking a ride | Meeting the driver | Giving the address | Small talk | Route problems | Paying and leaving feedback",
+      "bg_prompt": "City street corner with modern urban scenery, soft golden hour peach sunset lighting, clean sidewalk, 16:9, no people, no text"
+    },
+    {
+      "id": "doctor_visit",
+      "num": 16,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Doctor Visit",
+      "parts": "Booking an appointment | Registering | Describing symptoms | Understanding the doctor | Asking about treatment | Follow-up visit",
+      "bg_prompt": "Calm welcoming modern medical clinic consultation room, pastel peach and teal accents, neat desk, plant, 16:9, no people, no text"
+    },
+    {
+      "id": "pharmacy",
+      "num": 17,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Pharmacy",
+      "parts": "Asking for medicine | Describing symptoms | How to take it | Side effects | Prices and alternatives | Asking for advice",
+      "bg_prompt": "Bright tidy modern pharmacy counter and shelves, warm peach and clean white aesthetic, well lit, 16:9, no people, no text"
+    },
+    {
+      "id": "bank",
+      "num": 18,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Bank English",
+      "parts": "Opening an account | Deposits and withdrawals | Card problems | Sending money | Fees and loans | Reporting a lost card",
+      "bg_prompt": "Modern bank branch lobby, polished reception desk, warm peach and navy accents, professional, 16:9, no people, no text"
+    },
+    {
+      "id": "phone_calls",
+      "num": 19,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Phone Calls",
+      "parts": "Answering the phone | Asking for someone | Leaving a message | Bad connection | Making an appointment | Ending a call politely",
+      "bg_prompt": "Cozy home office desk with phone and laptop, warm peach ambient lighting, window with city view, 16:9, no people, no text"
+    },
+    {
+      "id": "talking_to_neighbors",
+      "num": 20,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Talking to Neighbors",
+      "parts": "Meeting a new neighbor | Small talk | Borrowing things | Noise problems | Community events | Offering help",
+      "bg_prompt": "Pleasant suburban neighborhood front porch and sunny garden, warm golden peach light, blooming flowers, 16:9, no people, no text"
+    },
+    {
+      "id": "renting_apartment",
+      "num": 21,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Renting an Apartment",
+      "parts": "Calling about a listing | Viewing the place | Rent and bills | Negotiating | Contract questions | Moving in and problems",
+      "bg_prompt": "Spacious empty modern apartment with hardwood floors and big sunny windows, peach sunlight, fresh paint, 16:9, no people, no text"
+    },
+    {
+      "id": "salon_barber",
+      "num": 22,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Salon and Barber",
+      "parts": "Booking | Describing the style you want | Small talk during the service | Fixing what you don't like | Paying | Other services",
+      "bg_prompt": "Trendy chic hair salon interior, mirrors with warm backlighting, modern styling chairs, peach aesthetic, 16:9, no people, no text"
+    },
+    {
+      "id": "online_orders_returns",
+      "num": 23,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Online Orders and Returns",
+      "parts": "Placing an order | Tracking a package | Delivery problems | Wrong item | Refunds | Contacting support",
+      "bg_prompt": "Modern apartment entryway with packaged parcel on a console table, warm peach and cream interior, 16:9, no people, no text"
+    },
+    {
+      "id": "home_repairs",
+      "num": 24,
+      "group": "B",
+      "level": "A2 to B1",
+      "title": "Home Repairs",
+      "parts": "Describing the problem | Booking a technician | When they arrive | Asking about cost | Problem not fixed | Making a polite complaint",
+      "bg_prompt": "Modern utility room or home workshop area, neat tool organizer, warm ambient peach light, 16:9, no people, no text"
+    },
+    {
+      "id": "airport",
+      "num": 25,
+      "group": "C",
+      "level": "Travel",
+      "title": "Airport English",
+      "parts": "Check-in | Baggage | Security | At the gate | Delays and changes | On the plane",
+      "bg_prompt": "Modern international airport terminal departure lounge, floor-to-ceiling windows with airplanes outside, warm peach sunrise sky, 16:9, no people, no text"
+    },
+    {
+      "id": "immigration_customs",
+      "num": 26,
+      "group": "C",
+      "level": "Travel",
+      "title": "Immigration and Customs",
+      "parts": "Arrival forms | At the passport desk | Purpose of your visit | Customs questions | Extra questions | Collecting luggage",
+      "bg_prompt": "Sleek airport immigration hall, modern checkpoints, clean directional signage posts, warm architectural lighting, 16:9, no people, no text"
+    },
+    {
+      "id": "hotel",
+      "num": 27,
+      "group": "C",
+      "level": "Travel",
+      "title": "Hotel English",
+      "parts": "Booking a room | Checking in | Asking about facilities | Room problems | Special requests | Checking out",
+      "bg_prompt": "Luxurious boutique hotel reception lobby, marble front desk, warm peach and gold lighting, elegant lounge seating, 16:9, no people, no text"
+    },
+    {
+      "id": "asking_directions",
+      "num": 28,
+      "group": "C",
+      "level": "Travel",
+      "title": "Asking for Directions",
+      "parts": "Asking the way | Understanding directions | Landmarks | Getting lost | Calling a friend for help | Confirming you're right",
+      "bg_prompt": "Charming European city street with historic cobblestones and sunny cafes, warm peach golden hour light, 16:9, no people, no text"
+    },
+    {
+      "id": "sightseeing_tours",
+      "num": 29,
+      "group": "C",
+      "level": "Travel",
+      "title": "Sightseeing and Tours",
+      "parts": "Buying tickets | Joining a tour | Taking photos | Buying souvenirs | Asking for recommendations | Trying local food",
+      "bg_prompt": "Sunny scenic tourist square with iconic landmarks in the distance, warm golden peach atmosphere, 16:9, no people, no text"
+    },
+    {
+      "id": "travel_emergencies",
+      "num": 30,
+      "group": "C",
+      "level": "Travel",
+      "title": "Travel Emergencies",
+      "parts": "Lost passport | Lost phone | Calling the police | At the hospital | Embassy and insurance | Getting help from strangers",
+      "bg_prompt": "Calm embassy reception waiting area, modern secure interior, warm peach and neutral tones, 16:9, no people, no text"
+    },
+    {
+      "id": "job_interview_office",
+      "num": 31,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Job Interview English (office jobs)",
+      "parts": "Greeting and small talk | Your experience | Common questions | Strengths and weaknesses | Difficult moments and salary | Follow-up",
+      "bg_prompt": "Clean modern corporate office meeting room, glass walls, wooden conference table, warm peach and coral accents, 16:9, no people, no text"
+    },
+    {
+      "id": "interview_freshers",
+      "num": 32,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Interview for Freshers",
+      "parts": "Introducing yourself | Your education | Skills and projects | Why this company | Tricky questions with no experience | Closing the interview",
+      "bg_prompt": "Modern creative agency interview room, whiteboard, indoor plants, warm peach ambient light, 16:9, no people, no text"
+    },
+    {
+      "id": "phone_video_interviews",
+      "num": 33,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Phone and Video Interviews",
+      "parts": "Technical check | Opening the call | Answering questions | Connection problems | Unexpected questions | Thanking them",
+      "bg_prompt": "Modern video call home studio setup, neat desk with monitor, ring light soft glow, warm peach background wall, 16:9, no people, no text"
+    },
+    {
+      "id": "first_day_at_work",
+      "num": 34,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "First Day at Work",
+      "parts": "Arriving | Meeting the team | Office tour | Asking questions | Lunch small talk | End of the day",
+      "bg_prompt": "Bright welcoming modern office open floor plan, sleek desks, coffee station, warm peach daylight, 16:9, no people, no text"
+    },
+    {
+      "id": "team_meetings",
+      "num": 35,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Team Meetings",
+      "parts": "Starting the meeting | Sharing updates | Asking for clarification | Disagreeing politely | Interrupting | Action items",
+      "bg_prompt": "Modern conference room with presentation screen on wall, ergonomic chairs, warm peach lighting, 16:9, no people, no text"
+    },
+    {
+      "id": "business_phone_calls",
+      "num": 36,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Business Phone Calls",
+      "parts": "Answering calls | Transferring a call | Taking messages | Scheduling | Following up | Difficult calls",
+      "bg_prompt": "Corporate executive office desk with sleek phone, city skyscraper backdrop outside window, warm peach sunlight, 16:9, no people, no text"
+    },
+    {
+      "id": "giving_presentations",
+      "num": 37,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Giving Presentations",
+      "parts": "Opening | Introducing the topic | Explaining slides | Talking about data | Answering questions | Closing",
+      "bg_prompt": "Auditorium stage with warm spotlight and minimalist presentation podium, warm peach and amber ambiance, 16:9, no people, no text"
+    },
+    {
+      "id": "customer_service",
+      "num": 38,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Customer Service English",
+      "parts": "Greeting the customer | Understanding the problem | Offering solutions | Angry customers | Escalating a problem | Closing the call",
+      "bg_prompt": "Modern customer support center workspace, sound-absorbing acoustic panels, warm peach lighting, clean desk, 16:9, no people, no text"
+    },
+    {
+      "id": "asking_raise_promotion",
+      "num": 39,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Asking for a Raise or Promotion",
+      "parts": "Requesting a meeting | Your achievements | Making your request | Hearing no | Negotiating | Following up",
+      "bg_prompt": "Private executive office, stylish bookshelf, large mahogany desk, warm peach and wood tones, 16:9, no people, no text"
+    },
+    {
+      "id": "feedback_conflict_work",
+      "num": 40,
+      "group": "D",
+      "level": "B1 to B2",
+      "title": "Feedback and Conflict at Work",
+      "parts": "Receiving feedback | Giving feedback | Disagreeing | Apologizing | Solving a conflict | Rebuilding trust",
+      "bg_prompt": "Quiet breakout collaboration booth in a modern office, comfortable acoustic armchairs, warm peach soft light, 16:9, no people, no text"
+    },
+    {
+      "id": "ielts_speaking_part1",
+      "num": 41,
+      "group": "E",
+      "level": "Study and exams",
+      "title": "IELTS Speaking Part 1",
+      "parts": "Introduction questions | Home and hometown | Work or study | Hobbies | Daily life | Short opinions",
+      "bg_prompt": "Official calm examination room, simple wooden desk, professional clock, warm peach and neutral tones, 16:9, no people, no text"
+    },
+    {
+      "id": "ielts_speaking_part2",
+      "num": 42,
+      "group": "E",
+      "level": "Study and exams",
+      "title": "IELTS Speaking Part 2",
+      "parts": "Describing a person | Describing a place | Describing an event | Describing an object | Structure and timing | Part 3 follow-up questions",
+      "bg_prompt": "Exam test room with candidate desk and notepad, warm peach study atmosphere, quiet academic aesthetic, 16:9, no people, no text"
+    },
+    {
+      "id": "college_life",
+      "num": 43,
+      "group": "E",
+      "level": "Study and exams",
+      "title": "College Life",
+      "parts": "Registration | Classes | Talking to a professor | Group projects | Exams | Campus life",
+      "bg_prompt": "Sunny university campus library and study commons, tall arched windows, bookshelves, warm peach light, 16:9, no people, no text"
+    },
+    {
+      "id": "visa_interview",
+      "num": 44,
+      "group": "E",
+      "level": "Study and exams",
+      "title": "Visa Interview English",
+      "parts": "Greeting the officer | Purpose of travel | Money and support | Ties to your home country | Tricky questions | Getting the result",
+      "bg_prompt": "Consulate or embassy interview counter window, glass partition, official documents tray, warm peach lighting, 16:9, no people, no text"
+    },
+    {
+      "id": "group_discussion",
+      "num": 45,
+      "group": "E",
+      "level": "Study and exams",
+      "title": "Group Discussion Skills",
+      "parts": "Starting a discussion | Sharing ideas | Agreeing | Disagreeing | Leading | Summarizing",
+      "bg_prompt": "Round discussion table in a modern seminar room, comfortable chairs, warm peach and sage accents, 16:9, no people, no text"
+    },
+    {
+      "id": "making_friends",
+      "num": 46,
+      "group": "F",
+      "level": "Social and fluency",
+      "title": "Making Friends",
+      "parts": "Meeting someone | Small talk | Common interests | Exchanging numbers | Making plans | Keeping in touch",
+      "bg_prompt": "Cozy lively coffee shop cafe interior, comfortable lounge chairs, warm peach ambient lighting, fairy lights, 16:9, no people, no text"
+    },
+    {
+      "id": "giving_opinions",
+      "num": 47,
+      "group": "F",
+      "level": "Social and fluency",
+      "title": "Giving Opinions",
+      "parts": "Saying what you think | Agreeing | Disagreeing politely | Giving reasons | Finding a compromise | Debating",
+      "bg_prompt": "Modern debate or lounge salon, chic low seating, soft peach and warm amber glow, 16:9, no people, no text"
+    },
+    {
+      "id": "telling_stories",
+      "num": 48,
+      "group": "F",
+      "level": "Social and fluency",
+      "title": "Telling Stories",
+      "parts": "Starting a story | Past events | Adding details | Reacting to a story | Surprising moments | Ending a story",
+      "bg_prompt": "Cozy fireside evening room, warm glowing fireplace, rustic modern aesthetic, warm peach tones, 16:9, no people, no text"
+    },
+    {
+      "id": "hobbies_weekend_plans",
+      "num": 49,
+      "group": "F",
+      "level": "Social and fluency",
+      "title": "Hobbies and Weekend Plans",
+      "parts": "Talking about hobbies | Making invitations | Making plans | Accepting or declining | Changing plans | Talking about last weekend",
+      "bg_prompt": "Sunny weekend patio overlooking green garden, outdoor table, warm golden peach afternoon light, 16:9, no people, no text"
+    },
+    {
+      "id": "complaints_apologies_thanks",
+      "num": 50,
+      "group": "F",
+      "level": "Social and fluency",
+      "title": "Polite Complaints, Apologies and Thanks",
+      "parts": "Saying thank you | Apologizing | Accepting an apology | Complaining politely | Handling a bigger problem | Making things right",
+      "bg_prompt": "Elegant hotel concierge desk or customer relation lounge, polished marble, warm peach lighting, 16:9, no people, no text"
+    }
+  ]
+}
