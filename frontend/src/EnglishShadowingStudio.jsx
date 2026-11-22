@@ -7,8 +7,8 @@ const KOKORO_VOICE_OPTIONS = [
   { id: 'af_bella', name: 'Bella (US Female - Soft / Speaker A Default)', accent: 'US 🇺🇸' },
   { id: 'af_nicole', name: 'Nicole (US Female - Clear & Bright)', accent: 'US 🇺🇸' },
   { id: 'af_sarah', name: 'Sarah (US Female - Natural / Casual)', accent: 'US 🇺🇸' },
-  { id: 'am_adam', name: 'Adam (US Male - Deep / Speaker B Default)', accent: 'US 🇺🇸' },
-  { id: 'am_michael', name: 'Michael (US Male - Friendly & Confident)', accent: 'US 🇺🇸' },
+  { id: 'am_michael', name: 'Michael (US Male - Friendly & Confident / Speaker B Default)', accent: 'US 🇺🇸' },
+  { id: 'am_adam', name: 'Adam (US Male - Deep & Authoritative)', accent: 'US 🇺🇸' },
   { id: 'bf_emma', name: 'Emma (UK Female - British Pronunciation)', accent: 'UK 🇬🇧' },
   { id: 'bm_george', name: 'George (UK Male - British Oxford Accent)', accent: 'UK 🇬🇧' }
 ];
@@ -84,14 +84,14 @@ const sampleScript = {
   "settings": {
     "voices": {
       "speaker_a": { "voice_id": "af_bella", "speed": 0.85 },
-      "speaker_b": { "voice_id": "am_adam", "speed": 0.85 },
+      "speaker_b": { "voice_id": "am_michael", "speed": 0.8 },
       "teacher": { "voice_id": "af_heart", "speed": 0.85 }
     },
     "voice_speaker_a": "af_bella",
-    "voice_speaker_b": "am_adam",
+    "voice_speaker_b": "am_michael",
     "voice_teacher": "af_heart",
     "speed_speaker_a": 0.85,
-    "speed_speaker_b": 0.85,
+    "speed_speaker_b": 0.8,
     "speed": 0.85
   }
 };
@@ -325,8 +325,8 @@ export default function EnglishShadowingStudio() {
       return {
         speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_bella',
         speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : (s.speed_speaker_a !== undefined ? s.speed_speaker_a : 0.85),
-        speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_adam',
-        speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : (s.speed_speaker_b !== undefined ? s.speed_speaker_b : 0.85),
+        speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_michael',
+        speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : (s.speed_speaker_b !== undefined ? s.speed_speaker_b : 0.8),
         teacherVoice: v.teacher?.voice_id || s.voice_teacher || 'af_heart',
         teacherSpeed: v.teacher?.speed !== undefined ? v.teacher.speed : (s.speed !== undefined ? s.speed : 0.85),
       };
@@ -334,8 +334,8 @@ export default function EnglishShadowingStudio() {
       return {
         speakerAVoice: 'af_bella',
         speakerASpeed: 0.85,
-        speakerBVoice: 'am_adam',
-        speakerBSpeed: 0.85,
+        speakerBVoice: 'am_michael',
+        speakerBSpeed: 0.8,
         teacherVoice: 'af_heart',
         teacherSpeed: 0.85,
       };
@@ -348,7 +348,7 @@ export default function EnglishShadowingStudio() {
       parsed.settings = parsed.settings || {};
       parsed.settings.voices = parsed.settings.voices || {
         speaker_a: { voice_id: 'af_bella', speed: 0.85 },
-        speaker_b: { voice_id: 'am_adam', speed: 0.85 },
+        speaker_b: { voice_id: 'am_michael', speed: 0.8 },
         teacher: { voice_id: 'af_heart', speed: 0.85 }
       };
       if (!parsed.settings.voices[role]) {
@@ -938,7 +938,7 @@ export default function EnglishShadowingStudio() {
                 role: 'speaker_b',
                 label: '👨 Speaker B',
                 sub: 'Alex • Right Dialogue Speaker',
-                defaultId: 'am_adam',
+                defaultId: 'am_michael',
                 accentColor: '#c084fc',
                 currentVoice: vSet.speakerBVoice,
                 currentSpeed: vSet.speakerBSpeed,

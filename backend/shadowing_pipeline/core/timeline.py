@@ -67,7 +67,7 @@ def load_pipeline_config(config_path: Optional[str] = None) -> Dict[str, Any]:
         "voices": {
             "teacher": {"voice_id": "af_heart", "speed": 0.92, "lang_code": "a"},
             "speaker_a": {"voice_id": "af_heart", "speed": 0.92, "lang_code": "a"},
-            "speaker_b": {"voice_id": "am_adam", "speed": 0.92, "lang_code": "a"},
+            "speaker_b": {"voice_id": "am_michael", "speed": 0.8, "lang_code": "a"},
         },
         "pronunciation": {
             "Wi-Fi": "why fye",

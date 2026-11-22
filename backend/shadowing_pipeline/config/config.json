@@ -38,8 +38,8 @@
       "name": "Emma"
     },
     "speaker_b": {
-      "voice_id": "am_adam",
-      "speed": 0.85,
+      "voice_id": "am_michael",
+      "speed": 0.8,
       "lang_code": "a",
       "name": "Alex"
     }

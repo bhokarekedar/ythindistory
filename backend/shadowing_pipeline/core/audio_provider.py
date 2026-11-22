@@ -56,7 +56,9 @@ def map_to_kokoro_voice(voice: str) -> Tuple[str, str]:
     # Common mappings
     if v in ["samantha", "victoria", "karen", "female", "teacher", "af_heart", "heart"]:
         return "af_heart", "a"
-    if v in ["alex", "daniel", "fred", "male", "speaker_b", "am_adam", "adam"]:
+    if v in ["alex", "daniel", "fred", "male", "speaker_b", "am_michael", "michael", "am_michel", "michel"]:
+        return "am_michael", "a"
+    if v in ["am_adam", "adam"]:
         return "am_adam", "a"
     if v in ["af_bella", "bella"]:
         return "af_bella", "a"
