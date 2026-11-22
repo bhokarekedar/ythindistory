@@ -140,10 +140,11 @@ class VisualEngine:
         cand_dirs = []
         if getattr(self, "scenario", None):
             cand_dirs.append(PACKAGE_DIR / "assets" / "scenarios" / self.scenario)
+            cand_dirs.append(Path("assets/scenarios") / self.scenario)
+            cand_dirs.append(Path("backend/shadowing_pipeline/assets/scenarios") / self.scenario)
         cand_dirs.extend([
             PACKAGE_DIR / "assets" / "characters",
             PACKAGE_DIR / "assets" / "scenarios" / "general",
-            PACKAGE_DIR / "assets" / "scenarios" / "interview",
             PACKAGE_DIR / "assets" / "images",
             Path("assets/characters"),
             Path("backend/shadowing_pipeline/assets/characters"),
@@ -173,19 +174,28 @@ class VisualEngine:
         self._layout_cache.clear()
 
     def _create_base_background(self) -> Image.Image:
-        """Loads custom background image (scaled/cropped to 1080p), or falls back to synthetic gradient."""
+        """Loads custom background image (scaled/cropped to 1080p), dynamically resolved per scenario or falling back to theme."""
         # 1. Try scenario-specific background if scenario is active
         if getattr(self, "scenario", None):
-            sc_bg = PACKAGE_DIR / "assets" / "scenarios" / self.scenario / "bg.png"
-            if sc_bg.exists():
-                im = Image.open(sc_bg).convert("RGB")
-                scale = max(self.width / im.width, self.height / im.height)
-                new_w = int(round(im.width * scale))
-                new_h = int(round(im.height * scale))
-                im_resized = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
-                left = (new_w - self.width) // 2
-                top = (new_h - self.height) // 2
-                return im_resized.crop((left, top, left + self.width, top + self.height))
+            cand_bgs = [
+                PACKAGE_DIR / "assets" / "scenarios" / self.scenario / "bg.png",
+                PACKAGE_DIR / "assets" / "scenarios" / self.scenario / "bg.jpg",
+                Path("assets/scenarios") / self.scenario / "bg.png",
+                Path("backend/shadowing_pipeline/assets/scenarios") / self.scenario / "bg.png",
+            ]
+            for sc_bg in cand_bgs:
+                if sc_bg.exists():
+                    try:
+                        im = Image.open(sc_bg).convert("RGB")
+                        scale = max(self.width / im.width, self.height / im.height)
+                        new_w = int(round(im.width * scale))
+                        new_h = int(round(im.height * scale))
+                        im_resized = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                        left = (new_w - self.width) // 2
+                        top = (new_h - self.height) // 2
+                        return im_resized.crop((left, top, left + self.width, top + self.height))
+                    except Exception as e:
+                        logger.warning(f"Failed loading scenario background {sc_bg}: {e}")
 
         # 2. Try theme background
         bg_path_cfg = self.theme.get("background", {}).get("image_path")
@@ -611,10 +621,10 @@ class VisualEngine:
         if v_cfg.get("show_speaker_labels", True) and getattr(event, "speaker_side", None) in ("left", "right"):
             voices_cfg = self.config.get("voices", {})
             if event.speaker_side == "left":
-                spk_name = voices_cfg.get("speaker_a", {}).get("name", "Speaker A")
+                spk_name = getattr(event, "speaker", None) or voices_cfg.get("speaker_a", {}).get("name", "Speaker A")
                 spk_bg = (30, 130, 160)
             else:
-                spk_name = voices_cfg.get("speaker_b", {}).get("name", "Speaker B")
+                spk_name = getattr(event, "speaker", None) or voices_cfg.get("speaker_b", {}).get("name", "Speaker B")
                 spk_bg = (130, 60, 180)
 
             s_bbox = self.font_badge.getbbox(spk_name)
