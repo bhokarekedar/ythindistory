@@ -11,6 +11,7 @@ Renders 1920x1080 frames with:
 """
 
 import json
+import logging
 import math
 import os
 import re
@@ -22,6 +23,7 @@ from shadowing_pipeline.core.scene_manager import load_and_prepare_scene_image
 from shadowing_pipeline.core.timeline import TimelineEvent
 
 
+logger = logging.getLogger("shadowing_pipeline.visual_engine")
 PACKAGE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_THEME_PATH = PACKAGE_DIR / "config" / "theme.json"
 
