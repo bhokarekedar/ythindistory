@@ -982,5 +982,77 @@ class TestShortsOnlyAndVoiceSettings(unittest.TestCase):
         self.assertEqual(script.segments[1].text, "This is spoken fallback.")
 
 
+
+class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
+    def test_speaker_badges_and_dynamic_part_counters(self):
+        """Verify Point 1 (Speaker badges for Alex/Emma) and Point 2 (Part counters) in timeline."""
+        script_dict = {
+            "title": "Badge and Counter Test",
+            "segments": [
+                {"id": "hook_01", "type": "narration", "text": "Welcome to the lesson."},
+                {"id": "warm_title", "type": "section_title", "text": "Warm-up Practice"},
+                {"id": "warm_01", "type": "shadow", "voice": "speaker_a", "text": "Let us warm up."},
+                {"id": "p1_title", "type": "section_title", "text": "Part 1: Saying Hello"},
+                {"id": "p1_01", "type": "shadow", "voice": "speaker_b", "text": "Hello, good morning."},
+                {"id": "p1_dlg_01", "type": "dialogue", "voice": "speaker_a", "speaker": "Speaker", "text": "How can I help you?"},
+                {"id": "p1_dlg_02", "type": "dialogue", "voice": "speaker_b", "speaker": "Speaker", "text": "I am here for the interview."},
+                {"id": "p2_title", "type": "section_title", "text": "Part 2: Your Name"},
+                {"id": "p2_01", "type": "shadow", "voice": "speaker_b", "text": "My name is Alex."},
+                {"id": "final_title", "type": "section_title", "text": "Full Conversation"},
+                {"id": "final_dlg_01", "type": "dialogue", "voice": "speaker_b", "speaker": "Speaker", "text": "Thank you for your time."}
+            ]
+        }
+        script = parse_and_validate_script(script_dict, require_youtube=False)
+        builder = TimelineBuilder(MockAudioProvider())
+        events = builder.build_timeline(script)
+
+        events_by_id = {}
+        for ev in events:
+            if ev.segment_id not in events_by_id:
+                events_by_id[ev.segment_id] = []
+            events_by_id[ev.segment_id].append(ev)
+
+        # Hook: no part label
+        self.assertIsNone(events_by_id["hook_01"][0].part_label)
+
+        # Warm-up: label is WARM-UP
+        self.assertEqual(events_by_id["warm_title"][0].part_label, "WARM-UP")
+        self.assertEqual(events_by_id["warm_01"][0].part_label, "WARM-UP")
+
+        # Part 1: label is PART 1 OF 2 (since there are 2 numbered parts: p1 and p2)
+        self.assertEqual(events_by_id["p1_title"][0].part_label, "PART 1 OF 2")
+        self.assertEqual(events_by_id["p1_01"][0].part_label, "PART 1 OF 2")
+        self.assertEqual(events_by_id["p1_dlg_01"][0].part_label, "PART 1 OF 2")
+
+        # Part 2: label is PART 2 OF 2
+        self.assertEqual(events_by_id["p2_title"][0].part_label, "PART 2 OF 2")
+        self.assertEqual(events_by_id["p2_01"][0].part_label, "PART 2 OF 2")
+
+        # Final full conversation: FULL CONVERSATION
+        self.assertEqual(events_by_id["final_title"][0].part_label, "FULL CONVERSATION")
+        self.assertEqual(events_by_id["final_dlg_01"][0].part_label, "FULL CONVERSATION")
+
+        # POINT 1: Speaker Badge verification
+        # p1_01 is shadow with voice=speaker_b -> Alex / right side
+        speech_p1_01 = [e for e in events_by_id["p1_01"] if e.event_type == "SPEECH"][0]
+        self.assertIn(speech_p1_01.speaker, ["Alex", "Speaker B"])
+        self.assertEqual(speech_p1_01.speaker_side, "right")
+
+        # p1_dlg_01 is dialogue with voice=speaker_a -> Emma / left side
+        speech_dlg_01 = [e for e in events_by_id["p1_dlg_01"] if e.event_type == "SPEECH"][0]
+        self.assertIn(speech_dlg_01.speaker, ["Emma", "Speaker A"])
+        self.assertEqual(speech_dlg_01.speaker_side, "left")
+
+        # p1_dlg_02 is dialogue with voice=speaker_b -> Alex / right side (Fixed: was previously stuck on left/Emma!)
+        speech_dlg_02 = [e for e in events_by_id["p1_dlg_02"] if e.event_type == "SPEECH"][0]
+        self.assertIn(speech_dlg_02.speaker, ["Alex", "Speaker B"])
+        self.assertEqual(speech_dlg_02.speaker_side, "right")
+
+        # final_dlg_01 is dialogue with voice=speaker_b -> Alex / right side
+        speech_final = [e for e in events_by_id["final_dlg_01"] if e.event_type == "SPEECH"][0]
+        self.assertIn(speech_final.speaker, ["Alex", "Speaker B"])
+        self.assertEqual(speech_final.speaker_side, "right")
+
+
 if __name__ == "__main__":
     unittest.main()

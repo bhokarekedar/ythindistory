@@ -252,12 +252,55 @@ class TimelineBuilder:
         event_id = 0
 
         segments_to_process = script.segments[:5] if preview else script.segments
-        total_parts = sum(1 for s in segments_to_process if getattr(s, "type", "") == "section_title")
-        current_part = 0
+        
+        # Determine total numbered parts in the script
+        numbered_parts = set()
+        for s in segments_to_process:
+            s_type = getattr(s, "type", "")
+            s_text = getattr(s, "text", "") or ""
+            s_id = getattr(s, "id", "") or ""
+            if s_type == "section_title":
+                m = re.search(r"Part\s+(\d+)", s_text, re.IGNORECASE)
+                if m:
+                    numbered_parts.add(int(m.group(1)))
+                else:
+                    m2 = re.search(r"^p(\d+)", s_id, re.IGNORECASE)
+                    if m2:
+                        numbered_parts.add(int(m2.group(1)))
+        total_numbered_parts = max(numbered_parts) if numbered_parts else 6
+
+        active_part_label: Optional[str] = None
         active_scene: Optional[str] = None
 
         for seg_idx, segment in enumerate(segments_to_process):
             seg_id = getattr(segment, "id", None) or f"seg_{seg_idx:02d}"
+            seg_type = getattr(segment, "type", "")
+            seg_text = getattr(segment, "text", "") or ""
+
+            # Dynamically update active_part_label based on segment id and section titles
+            s_id_lower = seg_id.lower()
+            s_text_lower = seg_text.lower()
+            if s_id_lower.startswith("warm"):
+                active_part_label = "WARM-UP"
+            elif (m_pid := re.search(r"^p(\d+)", s_id_lower)):
+                active_part_label = f"PART {m_pid.group(1)} OF {total_numbered_parts}"
+            elif seg_type == "section_title":
+                if "warm" in s_text_lower or "warm" in s_id_lower:
+                    active_part_label = "WARM-UP"
+                elif (m_title := re.search(r"Part\s+(\d+)", s_text_lower)):
+                    active_part_label = f"PART {m_title.group(1)} OF {total_numbered_parts}"
+                elif "full conversation" in s_text_lower or "final" in s_text_lower or "final" in s_id_lower:
+                    active_part_label = "FULL CONVERSATION"
+                elif "outro" in s_id_lower:
+                    active_part_label = None
+            elif s_id_lower.startswith("final"):
+                active_part_label = "FULL CONVERSATION"
+            elif s_id_lower.startswith("outro"):
+                active_part_label = None
+            elif s_id_lower.startswith(("hook", "welcome", "howto")):
+                active_part_label = None
+
+            part_lbl = active_part_label
 
             # -----------------------------------------------------------------
             # 1. NARRATION
@@ -265,7 +308,6 @@ class TimelineBuilder:
             if isinstance(segment, NarrationSegment):
                 voice_id, base_speed = self.resolve_voice_info(segment.voice, "teacher")
                 chunks = self._split_narration_chunks(segment.text)
-                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
                 stress = getattr(segment, "stress", None)
 
                 for chunk_idx, chunk_text in enumerate(chunks):
@@ -309,9 +351,7 @@ class TimelineBuilder:
             # 2. SECTION TITLE
             # -----------------------------------------------------------------
             elif isinstance(segment, SectionTitleSegment):
-                current_part += 1
                 active_scene = getattr(segment, "scene", None)
-                part_lbl = f"Part {current_part} of {total_parts}" if total_parts > 0 else None
 
                 voice_id, base_speed = self.resolve_voice_info(segment.voice, "teacher")
                 display_text = segment.text.strip()
@@ -362,11 +402,24 @@ class TimelineBuilder:
             # -----------------------------------------------------------------
             elif isinstance(segment, ShadowSegment):
                 repeat_count = int(segment.repeat or self.default_repeat)
-                voice_id, base_speed = self.resolve_voice_info(segment.voice, "teacher")
+                v_raw = str(segment.voice or "").lower().strip()
+                if "speaker_b" in v_raw or v_raw.endswith("_b") or v_raw == "b" or "alex" in v_raw:
+                    role = "speaker_b"
+                    spk_name = self.voices_config.get("speaker_b", {}).get("name", "Speaker B")
+                    spk_side = "right"
+                elif "speaker_a" in v_raw or v_raw.endswith("_a") or v_raw == "a" or "emma" in v_raw:
+                    role = "speaker_a"
+                    spk_name = self.voices_config.get("speaker_a", {}).get("name", "Speaker A")
+                    spk_side = "left"
+                else:
+                    role = "teacher"
+                    spk_name = self.voices_config.get("teacher", {}).get("name", "Teacher")
+                    spk_side = None
+
+                voice_id, base_speed = self.resolve_voice_info(segment.voice, role)
                 display_text = segment.text.strip()
                 spoken_raw = segment.spoken.strip() if segment.spoken else display_text
                 spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
-                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
                 stress = getattr(segment, "stress", None)
 
                 cached_takes: Dict[float, Tuple[str, List[Dict], float]] = {}
@@ -389,7 +442,7 @@ class TimelineBuilder:
                     pause_dur = self.calc_shadow_pause(dur, display_text)
                     rnd_lbl = f"Round {r} of {repeat_count}"
 
-                    # 1. SPEECH Event (teacher speaks)
+                    # 1. SPEECH Event (teacher/character speaks)
                     speech_ev = TimelineEvent(
                         event_id=event_id,
                         segment_id=seg_id,
@@ -403,12 +456,13 @@ class TimelineBuilder:
                         spoken_text=spoken_text,
                         voice=voice_id,
                         speed=actual_speed,
-                        speaker="Teacher",
+                        speaker=spk_name,
                         badge_text=f"LISTEN & READ ({r}/{repeat_count})",
                         round_label=rnd_lbl,
                         part_label=part_lbl,
                         stress_words=stress,
                         scene_description=active_scene,
+                        speaker_side=spk_side,
                         audio_path=a_path,
                         word_timings=w_timings,
                         repeat_index=r,
@@ -438,6 +492,7 @@ class TimelineBuilder:
                         part_label=part_lbl,
                         stress_words=stress,
                         scene_description=active_scene,
+                        speaker_side=spk_side,
                         audio_path=None,
                         word_timings=w_timings,
                         repeat_index=r,
@@ -454,27 +509,30 @@ class TimelineBuilder:
             elif isinstance(segment, ShadowPairSegment):
                 repeat_count = int(segment.repeat or self.default_repeat)
                 lines = segment.lines
-                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
 
                 cached_line_takes: List[Dict[float, Tuple[str, List[Dict], float]]] = [{} for _ in lines]
 
                 for l_idx, line in enumerate(lines):
                     display_text = line.text.strip()
-                    default_role = "speaker_a" if l_idx % 2 == 0 else "speaker_b"
-                    voice_id, base_speed = self.resolve_voice_info(line.voice, default_role)
+                    line_id = f"{seg_id}_L{l_idx+1}"
+                    v_lower = str(line.voice or "").lower().strip()
+                    if "speaker_b" in v_lower or v_lower.endswith("_b") or v_lower == "b" or "alex" in v_lower:
+                        default_role = "speaker_b"
+                        speaker_name = self.voices_config.get("speaker_b", {}).get("name", "Speaker B")
+                        speaker_side = "right"
+                    elif "speaker_a" in v_lower or v_lower.endswith("_a") or v_lower == "a" or "emma" in v_lower:
+                        default_role = "speaker_a"
+                        speaker_name = self.voices_config.get("speaker_a", {}).get("name", "Speaker A")
+                        speaker_side = "left"
+                    else:
+                        is_b = (l_idx % 2 != 0)
+                        default_role = "speaker_b" if is_b else "speaker_a"
+                        speaker_name = self.voices_config.get(default_role, {}).get("name", "Speaker B" if is_b else "Speaker A")
+                        speaker_side = "right" if is_b else "left"
 
+                    voice_id, base_speed = self.resolve_voice_info(line.voice, default_role)
                     spoken_raw = line.spoken.strip() if line.spoken else display_text
                     spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
-
-                    line_id = f"{seg_id}_L{l_idx+1}"
-                    v_lower = (line.voice or "").lower()
-                    if "speaker_b" in v_lower or v_lower.endswith("_b") or v_lower == "b":
-                        speaker_name = "Speaker B"
-                    elif "speaker_a" in v_lower or v_lower.endswith("_a") or v_lower == "a":
-                        speaker_name = "Speaker A"
-                    else:
-                        speaker_name = "Speaker A" if l_idx % 2 == 0 else "Speaker B"
-                    speaker_side = "right" if speaker_name == "Speaker B" else "left"
                     stress = getattr(line, "stress", None)
 
                     for r in range(1, repeat_count + 1):
@@ -564,20 +622,24 @@ class TimelineBuilder:
                     # Multi-line dialogue container
                     for l_idx, line in enumerate(segment.lines):
                         display_text = (line.text or line.spoken or "").strip()
-                        default_role = "speaker_a" if l_idx % 2 == 0 else "speaker_b"
+                        v_lower = str(line.voice or "").lower().strip()
+                        if "speaker_b" in v_lower or v_lower.endswith("_b") or v_lower == "b" or "alex" in v_lower:
+                            default_role = "speaker_b"
+                            speaker_name = self.voices_config.get("speaker_b", {}).get("name", "Speaker B")
+                            speaker_side = "right"
+                        elif "speaker_a" in v_lower or v_lower.endswith("_a") or v_lower == "a" or "emma" in v_lower:
+                            default_role = "speaker_a"
+                            speaker_name = self.voices_config.get("speaker_a", {}).get("name", "Speaker A")
+                            speaker_side = "left"
+                        else:
+                            is_b = (l_idx % 2 != 0)
+                            default_role = "speaker_b" if is_b else "speaker_a"
+                            speaker_name = self.voices_config.get(default_role, {}).get("name", "Speaker B" if is_b else "Speaker A")
+                            speaker_side = "right" if is_b else "left"
+
                         voice_id, base_speed = self.resolve_voice_info(line.voice, default_role)
                         spoken_raw = line.spoken.strip() if line.spoken else display_text
                         spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
-                        part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
-
-                        v_lower = (line.voice or "").lower()
-                        if "speaker_b" in v_lower or v_lower.endswith("_b") or v_lower == "b":
-                            speaker_name = "Speaker B"
-                        elif "speaker_a" in v_lower or v_lower.endswith("_a") or v_lower == "a":
-                            speaker_name = "Speaker A"
-                        else:
-                            speaker_name = "Speaker A" if l_idx % 2 == 0 else "Speaker B"
-                        speaker_side = "right" if speaker_name == "Speaker B" else "left"
                         stress = getattr(line, "stress", None)
 
                         audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
@@ -614,12 +676,23 @@ class TimelineBuilder:
                 else:
                     # Single-line dialogue
                     display_text = (segment.text or segment.spoken or "").strip()
-                    default_role = "speaker_b" if "b" in segment.speaker.lower() else "speaker_a"
+                    v_raw = str(segment.voice or getattr(segment, "speaker", "") or "").lower().strip()
+                    if "speaker_b" in v_raw or v_raw.endswith("_b") or v_raw == "b" or "alex" in v_raw:
+                        default_role = "speaker_b"
+                        speaker_name = self.voices_config.get("speaker_b", {}).get("name", "Speaker B")
+                        speaker_side = "right"
+                    elif "speaker_a" in v_raw or v_raw.endswith("_a") or v_raw == "a" or "emma" in v_raw:
+                        default_role = "speaker_a"
+                        speaker_name = self.voices_config.get("speaker_a", {}).get("name", "Speaker A")
+                        speaker_side = "left"
+                    else:
+                        default_role = "speaker_a"
+                        speaker_name = self.voices_config.get("speaker_a", {}).get("name", "Speaker A")
+                        speaker_side = "left"
+
                     voice_id, base_speed = self.resolve_voice_info(segment.voice, default_role)
                     spoken_raw = segment.spoken.strip() if segment.spoken else display_text
                     spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
-                    part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
-                    speaker_side = "right" if default_role == "speaker_b" else "left"
                     stress = getattr(segment, "stress", None)
 
                     audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
@@ -640,7 +713,7 @@ class TimelineBuilder:
                         spoken_text=spoken_text,
                         voice=voice_id,
                         speed=base_speed,
-                        speaker=segment.speaker,
+                        speaker=speaker_name,
                         badge_text="Dialogue",
                         audio_path=audio_path,
                         word_timings=aligned_words,
@@ -662,7 +735,7 @@ class TimelineBuilder:
                 display_text = segment.text.strip()
                 spoken_raw = segment.spoken.strip() if segment.spoken else display_text
                 spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
-                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
+                part_lbl = active_part_label
                 stress = getattr(segment, "stress", None)
 
                 audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
