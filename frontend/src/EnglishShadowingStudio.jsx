@@ -656,45 +656,8 @@ export default function EnglishShadowingStudio() {
       }
     }
 
-    let scriptToRun = parsed;
-
-    // Run AI QA Audit unless bypassed
-    if (!bypassAudit) {
-      setLoading(true);
-      setProgress(0);
-      setStatusText('Running AI Script QA Audit (Groq LLM)...');
-      try {
-        const auditResp = await fetch(`${BACKEND_BASE}/api/shadowing/audit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ script: parsed })
-        });
-        if (auditResp.ok) {
-          const auditRes = await auditResp.json();
-          if (auditRes.patch_count > 0) {
-            if (auditRes.requires_approval) {
-              // > 10% modifications requires user approval!
-              setLoading(false);
-              setAuditData(auditRes);
-              setPendingRenderPreview(preview);
-              setAuditModalOpen(true);
-              return;
-            } else {
-              // <= 10% auto-applied!
-              scriptToRun = auditRes.modified_script;
-              setScriptJson(JSON.stringify(scriptToRun, null, 2));
-              setAuditNotice(
-                `✨ AI QA auto-applied ${auditRes.patch_count} minor fix(es) (${auditRes.patch_percentage}% of segments) for TTS/naturalness.`
-              );
-            }
-          }
-        }
-      } catch (auditErr) {
-        console.warn('AI QA Audit skipped or failed, proceeding with original script:', auditErr);
-      }
-    }
-
-    await executeGeneration(scriptToRun, preview);
+    // Directly execute generation without interrupting with AI QA audit
+    await executeGeneration(parsed, preview);
   };
 
   const handleApproveAndRender = () => {
