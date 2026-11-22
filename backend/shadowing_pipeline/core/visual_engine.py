@@ -799,31 +799,52 @@ class VisualEngine:
     def _render_waveform(
         self, draw: ImageDraw.ImageDraw, bar_heights: np.ndarray, is_speech: bool
     ):
-        """Draws animated waveform frequency bars along bottom center."""
+        """Draws animated waveform frequency bars along bottom center with dynamic retention gradient."""
         cfg = self.theme["waveform"]
-        num_bars = cfg["num_bars"]
-        bar_w = cfg["bar_width"]
-        gap = cfg["bar_gap"]
-        max_h = cfg["max_height"]
-        min_h = cfg["min_height"]
-        cx = cfg["center_x"]
-        by = cfg["bottom_y"]
+        num_bars = cfg.get("num_bars", 64)
+        bar_w = cfg.get("bar_width", 10)
+        gap = cfg.get("bar_gap", 6)
+        max_h = cfg.get("max_height", 125)
+        min_h = cfg.get("min_height", 10)
+        cx = cfg.get("center_x", 920)
+        by = cfg.get("bottom_y", 1015)
 
         total_width = num_bars * bar_w + (num_bars - 1) * gap
         start_x = cx - total_width // 2
 
-        color = (
-            tuple(cfg["active_color"]) if is_speech else tuple(cfg["dim_color"])
-        )
+        dim_color = tuple(cfg.get("dim_color", [220, 160, 125, 110]))
+        style = cfg.get("style", "sunset_gradient")
 
         for i in range(num_bars):
             # Animate only during audio; keep flat at min_height during pause
             val = float(bar_heights[i]) if (i < len(bar_heights) and is_speech) else 0.0
-            h = min_h + val * (max_h - min_h)
+            h = int(round(min_h + val * (max_h - min_h)))
             bx0 = start_x + i * (bar_w + gap)
             by0 = by - h
             bx1 = bx0 + bar_w
             by1 = by
 
-            draw.rounded_rectangle([bx0, by0, bx1, by1], radius=3, fill=color)
+            if not is_speech:
+                color = dim_color
+            else:
+                # Dynamic retention gradient across frequency spectrum
+                norm_dist = abs(i - (num_bars - 1) / 2) / max(1, ((num_bars - 1) / 2))
+                if style == "electric_cyan":
+                    r = int(35 + norm_dist * 40)
+                    g = int(220 - norm_dist * 35 + val * 35)
+                    b = int(215 - norm_dist * 45)
+                    color = (r, g, b, int(235 + val * 20))
+                elif style == "amber_gold":
+                    r = 255
+                    g = int(170 + (1.0 - norm_dist) * 45 + val * 25)
+                    b = int(30 + (1.0 - norm_dist) * 50)
+                    color = (r, g, b, 245)
+                else:  # sunset_gradient (warm coral to golden honey glow)
+                    # Glowing golden amber at vocal core (center), transitioning to rich sunset coral at edges
+                    r = int(255 - norm_dist * 12)
+                    g = int(212 - norm_dist * 115 + val * 25)
+                    b = int(55 - norm_dist * 20)
+                    color = (r, g, b, int(235 + val * 20))
+
+            draw.rounded_rectangle([bx0, by0, bx1, by1], radius=bar_w // 2, fill=color)
 
