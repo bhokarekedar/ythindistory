@@ -206,9 +206,9 @@ class VisualEngine:
         if event.event_id in self._layout_cache:
             return self._layout_cache[event.event_id]
 
-        shift_x = 80 if getattr(event, "speaker_side", None) == "right" else 0
-        max_width = int(self.width * self.theme["layout"]["text_area_width_ratio"]) - 60 + shift_x
-        start_x = self.theme["layout"]["margin_left"] + shift_x
+        # Strict 65/35 split: text stays strictly within the left 65% learning zone
+        max_width = int(self.width * self.theme["layout"]["text_area_width_ratio"]) - 20
+        start_x = self.theme["layout"]["margin_left"]
         start_y = self.theme["layout"]["margin_top"]
         line_spacing = self.theme["typography"]["line_spacing"]
 
@@ -323,22 +323,24 @@ class VisualEngine:
         draw = ImageDraw.Draw(frame, "RGBA")
 
         # 2. Right-side illustration (scene image or dynamic character) & Bottom-Right logo
-        active_illus = self._resolve_scene_image(event) or self.illustration_img
-        if active_illus:
-            pos = tuple(self.theme["layout"]["illustration_pos"])
-            # Subtle breathing pulse during active speech (1.0 to 1.012 scale)
-            if is_speech and self.config.get("visual", {}).get("enable_character_pulse", True):
-                import math
-                pulse = 1.0 + 0.012 * math.sin(local_time * 2.8)
-                pw = int(round(active_illus.width * pulse))
-                ph = int(round(active_illus.height * pulse))
-                scaled_illus = active_illus.resize((pw, ph), Image.Resampling.BILINEAR)
-                dx = (pw - active_illus.width) // 2
-                dy = ph - active_illus.height
-                char_pos = (pos[0] - dx, pos[1] - dy)
-                frame.paste(scaled_illus, char_pos, scaled_illus)
-            else:
-                frame.paste(active_illus, pos, active_illus)
+        # Hide character during full-screen section title splash cards so title has full cinematic presence
+        if event.sub_type != "section_title":
+            active_illus = self._resolve_scene_image(event) or self.illustration_img
+            if active_illus:
+                pos = tuple(self.theme["layout"]["illustration_pos"])
+                # Subtle breathing pulse during active speech (1.0 to 1.012 scale)
+                if is_speech and self.config.get("visual", {}).get("enable_character_pulse", True):
+                    import math
+                    pulse = 1.0 + 0.012 * math.sin(local_time * 2.8)
+                    pw = int(round(active_illus.width * pulse))
+                    ph = int(round(active_illus.height * pulse))
+                    scaled_illus = active_illus.resize((pw, ph), Image.Resampling.BILINEAR)
+                    dx = (pw - active_illus.width) // 2
+                    dy = ph - active_illus.height
+                    char_pos = (pos[0] - dx, pos[1] - dy)
+                    frame.paste(scaled_illus, char_pos, scaled_illus)
+                else:
+                    frame.paste(active_illus, pos, active_illus)
 
         if self.logo_img:
             pos = tuple(self.theme["layout"]["logo_pos"])
@@ -512,18 +514,18 @@ class VisualEngine:
             main_label = "Dialogue"
             badge_bg = tuple(self.theme["badges"]["dialogue"]["bg_color"])
 
-        shift_x = 80 if getattr(event, "speaker_side", None) == "right" else 0
-        bx = self.theme["layout"]["margin_left"] + shift_x
+        bx = self.theme["layout"]["margin_left"]
         by = 130
         bbox = self.font_badge.getbbox(main_label)
         bw = (bbox[2] - bbox[0]) + 44
         bh = (bbox[3] - bbox[1]) + 28
 
         # 1. Text Container Card (Drawn FIRST as background)
+        # Strict 65/35 boundary: learning card stays cleanly separated from character on the right
         layout = self._get_or_compute_text_layout(event)
-        card_x0 = bx - 25
+        card_x0 = bx - 20
         card_y0 = self.theme["layout"]["margin_top"] - 30
-        card_x1 = int(self.width * self.theme["layout"]["text_area_width_ratio"]) + 25 + shift_x
+        card_x1 = int(self.width * self.theme["layout"]["text_area_width_ratio"]) + 20
         card_y1 = card_y0 + layout["total_height"] + 40
 
         draw.rounded_rectangle(

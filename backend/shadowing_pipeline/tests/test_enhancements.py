@@ -535,10 +535,12 @@ class TestPhase6PartProgressAndMultiVoice(unittest.TestCase):
         img_b = engine.render_frame(ev_speaker_b, local_time=1.0, waveform_heights=fake_wave, is_speech=True, global_progress=0.60)
         img_b.save(str(out_dir / "02_speaker_b_right_alex.png"))
 
-        # Verify layout shift: Speaker B card start_x should be greater than Speaker A start_x
+        # Verify layout: both Speaker A and Speaker B stay strictly within the left 65% zone
         layout_a = engine._get_or_compute_text_layout(ev_speaker_a)
         layout_b = engine._get_or_compute_text_layout(ev_speaker_b)
-        self.assertGreater(layout_b["lines"][0][0]["x"], layout_a["lines"][0][0]["x"])
+        max_boundary = int(engine.width * engine.theme["layout"]["text_area_width_ratio"]) + 25
+        self.assertLess(layout_a["lines"][0][-1]["x"] + layout_a["lines"][0][-1]["w"], max_boundary)
+        self.assertLess(layout_b["lines"][0][-1]["x"] + layout_b["lines"][0][-1]["w"], max_boundary)
 
         self.assertTrue((out_dir / "01_speaker_a_left_emma.png").exists())
         self.assertTrue((out_dir / "02_speaker_b_right_alex.png").exists())

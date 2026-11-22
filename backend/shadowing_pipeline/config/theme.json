@@ -30,11 +30,11 @@
     "card_outline": [255, 255, 255, 220]
   },
   "layout": {
-    "text_area_width_ratio": 0.85,
-    "margin_left": 110,
+    "text_area_width_ratio": 0.62,
+    "margin_left": 80,
     "margin_top": 240,
     "illustration_path": null,
-    "illustration_pos": [1300, 180],
+    "illustration_pos": [1310, 180],
     "logo_path": "backend/shadowing_pipeline/assets/images/logo.png",
     "logo_pos": [1735, 950]
   },
@@ -50,9 +50,9 @@
     "dim_color": [235, 185, 130, 120]
   },
   "progressbar": {
-    "x": 110,
+    "x": 80,
     "y": 800,
-    "width": 1080,
+    "width": 1130,
     "height": 18,
     "bg_color": [255, 255, 255, 100],
     "fill_color": [245, 105, 25],
