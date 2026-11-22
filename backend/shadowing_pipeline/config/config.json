@@ -27,13 +27,13 @@
   "voices": {
     "teacher": {
       "voice_id": "af_heart",
-      "speed": 0.85,
+      "speed": 0.8,
       "lang_code": "a",
       "name": "Teacher"
     },
     "speaker_a": {
       "voice_id": "af_bella",
-      "speed": 0.85,
+      "speed": 0.8,
       "lang_code": "a",
       "name": "Emma"
     },

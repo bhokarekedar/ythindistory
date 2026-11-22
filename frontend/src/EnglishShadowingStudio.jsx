@@ -83,16 +83,16 @@ const sampleScript = {
   ],
   "settings": {
     "voices": {
-      "speaker_a": { "voice_id": "af_bella", "speed": 0.85 },
+      "speaker_a": { "voice_id": "af_bella", "speed": 0.8 },
       "speaker_b": { "voice_id": "am_michael", "speed": 0.8 },
-      "teacher": { "voice_id": "af_heart", "speed": 0.85 }
+      "teacher": { "voice_id": "af_heart", "speed": 0.8 }
     },
     "voice_speaker_a": "af_bella",
     "voice_speaker_b": "am_michael",
     "voice_teacher": "af_heart",
-    "speed_speaker_a": 0.85,
+    "speed_speaker_a": 0.8,
     "speed_speaker_b": 0.8,
-    "speed": 0.85
+    "speed": 0.8
   }
 };
 
@@ -324,20 +324,20 @@ export default function EnglishShadowingStudio() {
       const v = s.voices || {};
       return {
         speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_bella',
-        speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : (s.speed_speaker_a !== undefined ? s.speed_speaker_a : 0.85),
+        speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : (s.speed_speaker_a !== undefined ? s.speed_speaker_a : 0.8),
         speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_michael',
         speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : (s.speed_speaker_b !== undefined ? s.speed_speaker_b : 0.8),
         teacherVoice: v.teacher?.voice_id || s.voice_teacher || 'af_heart',
-        teacherSpeed: v.teacher?.speed !== undefined ? v.teacher.speed : (s.speed !== undefined ? s.speed : 0.85),
+        teacherSpeed: v.teacher?.speed !== undefined ? v.teacher.speed : (s.speed !== undefined ? s.speed : 0.8),
       };
     } catch (_) {
       return {
         speakerAVoice: 'af_bella',
-        speakerASpeed: 0.85,
+        speakerASpeed: 0.8,
         speakerBVoice: 'am_michael',
         speakerBSpeed: 0.8,
         teacherVoice: 'af_heart',
-        teacherSpeed: 0.85,
+        teacherSpeed: 0.8,
       };
     }
   };
@@ -347,9 +347,9 @@ export default function EnglishShadowingStudio() {
       const parsed = JSON.parse(scriptJson);
       parsed.settings = parsed.settings || {};
       parsed.settings.voices = parsed.settings.voices || {
-        speaker_a: { voice_id: 'af_bella', speed: 0.85 },
+        speaker_a: { voice_id: 'af_bella', speed: 0.8 },
         speaker_b: { voice_id: 'am_michael', speed: 0.8 },
-        teacher: { voice_id: 'af_heart', speed: 0.85 }
+        teacher: { voice_id: 'af_heart', speed: 0.8 }
       };
       if (!parsed.settings.voices[role]) {
         parsed.settings.voices[role] = {};
@@ -1083,7 +1083,7 @@ export default function EnglishShadowingStudio() {
                                     cursor: 'pointer'
                                   }}
                                 >
-                                  {s === 0.85 ? '0.85x' : `${s}x`}
+                                  {s < 1 ? `${s.toFixed(2)}x` : '1.0x'}
                                 </button>
                               );
                             })}
@@ -1110,14 +1110,47 @@ export default function EnglishShadowingStudio() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <span style={{ color: '#4ade80', fontWeight: '800' }}>✓ Active Voice Config:</span>
                     <span>
-                      <strong style={{ color: '#38bdf8' }}>Speaker A:</strong> {vSet.speakerAVoice} ({vSet.speakerASpeed}x) •{' '}
-                      <strong style={{ color: '#c084fc' }}>Speaker B:</strong> {vSet.speakerBVoice} ({vSet.speakerBSpeed}x) •{' '}
-                      <strong style={{ color: '#fb923c' }}>Teacher:</strong> {vSet.teacherVoice} ({vSet.teacherSpeed}x)
+                      <strong style={{ color: '#38bdf8' }}>Speaker A:</strong> {vSet.speakerAVoice} ({Number(vSet.speakerASpeed) < 1 ? Number(vSet.speakerASpeed).toFixed(2) : '1.0'}x) •{' '}
+                      <strong style={{ color: '#c084fc' }}>Speaker B:</strong> {vSet.speakerBVoice} ({Number(vSet.speakerBSpeed) < 1 ? Number(vSet.speakerBSpeed).toFixed(2) : '1.0'}x) •{' '}
+                      <strong style={{ color: '#fb923c' }}>Teacher:</strong> {vSet.teacherVoice} ({Number(vSet.teacherSpeed) < 1 ? Number(vSet.teacherSpeed).toFixed(2) : '1.0'}x)
                     </span>
                   </div>
-                  <span style={{ color: '#71717a', fontSize: '11px' }}>
-                    Auto-saved to script settings • Used for full video & reel generation
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          const parsed = JSON.parse(scriptJson);
+                          parsed.settings = parsed.settings || {};
+                          parsed.settings.voices = parsed.settings.voices || {};
+                          ['speaker_a', 'speaker_b', 'teacher'].forEach(r => {
+                            parsed.settings.voices[r] = parsed.settings.voices[r] || {};
+                            parsed.settings.voices[r].speed = 0.8;
+                          });
+                          parsed.settings.speed = 0.8;
+                          parsed.settings.speed_speaker_a = 0.8;
+                          parsed.settings.speed_speaker_b = 0.8;
+                          setScriptJson(JSON.stringify(parsed, null, 2));
+                        } catch (_) {}
+                      }}
+                      style={{
+                        background: '#27272a',
+                        color: '#fde047',
+                        border: '1px solid #ca8a04',
+                        borderRadius: '4px',
+                        padding: '2px 8px',
+                        fontSize: '10px',
+                        fontWeight: '700',
+                        cursor: 'pointer'
+                      }}
+                      title="Set all speakers (Speaker A, Speaker B, Teacher) to 0.80x speed"
+                    >
+                      ⚡ Set All to 0.80x
+                    </button>
+                    <span style={{ color: '#71717a', fontSize: '11px' }}>
+                      Auto-saved to script settings • Used for full video & reel generation
+                    </span>
+                  </div>
                 </div>
               </div>
             );

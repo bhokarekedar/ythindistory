@@ -104,7 +104,7 @@ class AudioProvider:
         self.custom_transcribe = custom_transcribe
 
     def get_audio_and_transcription(
-        self, text: str, voice: str = "af_heart", speed: float = 0.85
+        self, text: str, voice: str = "af_heart", speed: float = 0.8
     ) -> Tuple[str, List[Dict], float]:
         """Returns (audio_path, word_timings, duration_seconds).
 
@@ -187,7 +187,7 @@ class AudioProvider:
         ]
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
-    def _kokoro_tts(self, text: str, voice: str, dst_wav: str, speed: float = 0.85) -> bool:
+    def _kokoro_tts(self, text: str, voice: str, dst_wav: str, speed: float = 0.8) -> bool:
         """Generate high-quality neural speech using Kokoro TTS."""
         try:
             import numpy as np
@@ -218,7 +218,7 @@ class AudioProvider:
             logging.error(f"Kokoro TTS generation error: {e}")
             return False
 
-    def _default_tts(self, text: str, voice: str, dst_wav: str, speed: float = 0.85):
+    def _default_tts(self, text: str, voice: str, dst_wav: str, speed: float = 0.8):
         """Built-in TTS: uses Kokoro neural TTS exclusively."""
         success = self._kokoro_tts(text, voice, dst_wav, speed=speed)
         if not success:
