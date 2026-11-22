@@ -183,16 +183,29 @@ class TimelineBuilder:
         return target_role, 0.92
 
     def calc_shadow_pause(self, audio_dur: float, text: str = "") -> float:
-        """Calculates learner response pause based on audio length + sentence-length buffer.
+        """Calculates learner response pause based on audio length.
 
         Rules:
-        - Audio duration is calculated first.
-        - Configurable buffer added based on sentence length:
+        - Tightened formula (when pause_formula is 'tight' or buffer_seconds is specified):
+          pause = min(max_pause, max(min_pause, audio_dur * pause_factor + buffer_seconds))
+          Default: audio_dur * 1.25 + 0.6s, clamped to [2.2s, 8.0s].
+        - Legacy fallback (when buffer_short_range is used without buffer_seconds):
           * Shorter sentence (<= 6 words): buffer_short_range (default 2.0 to 2.5s).
           * Medium sentence (7 to 14 words): 2.5 to 3.2s buffer.
           * Longer sentence (>= 15 words): buffer_long_range (default 3.2 to 4.0s).
-        - Guaranteed minimum of at least min_pause_seconds (default 3.0s).
+          * Clamped to min_pause_seconds.
         """
+        formula = str(self.shadow_timing.get("pause_formula", "")).lower()
+        has_tight = formula == "tight" or "buffer_seconds" in self.shadow_timing or self.shadow_timing.get("tight_timing")
+
+        if has_tight:
+            factor = float(self.shadow_timing.get("pause_factor", self.shadow_timing.get("pause_multiplier", 1.25)))
+            buf = float(self.shadow_timing.get("buffer_seconds", 0.6))
+            min_p = float(self.shadow_timing.get("min_pause_seconds", 2.2))
+            max_p = float(self.shadow_timing.get("max_pause_seconds", 8.0))
+            raw_p = audio_dur * factor + buf
+            return round(min(max_p, max(min_p, raw_p)), 3)
+
         words = text.strip().split() if text else []
         word_count = len(words)
 

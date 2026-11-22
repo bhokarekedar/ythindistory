@@ -1053,6 +1053,34 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
         self.assertIn(speech_final.speaker, ["Alex", "Speaker B"])
         self.assertEqual(speech_final.speaker_side, "right")
 
+    def test_tightened_pause_formula_point_4(self):
+        """Verify Point 4: Tightened pause formula audio_dur * 1.25 + 0.6 clamped [2.2, 8.0]."""
+        tight_config = {
+            "timing": {
+                "shadow": {
+                    "pause_formula": "tight",
+                    "pause_factor": 1.25,
+                    "buffer_seconds": 0.6,
+                    "min_pause_seconds": 2.2,
+                    "max_pause_seconds": 8.0,
+                }
+            }
+        }
+        builder = TimelineBuilder(MockAudioProvider(), tight_config)
+
+        # 1. Typical 3.0s phrase ("How long have you worked here?")
+        # 3.0 * 1.25 + 0.6 = 4.35s (previously was 5.5s+!)
+        p3 = builder.calc_shadow_pause(3.0, "How long have you worked here?")
+        self.assertEqual(p3, 4.35)
+
+        # 2. Short 1.0s phrase -> 1.0 * 1.25 + 0.6 = 1.85s -> clamped to min 2.2s
+        p1 = builder.calc_shadow_pause(1.0, "Good morning.")
+        self.assertEqual(p1, 2.2)
+
+        # 3. Long 6.5s sentence -> 6.5 * 1.25 + 0.6 = 8.725s -> clamped to max 8.0s
+        p_long = builder.calc_shadow_pause(6.5, "This is a very long response that takes quite a bit of time.")
+        self.assertEqual(p_long, 8.0)
+
 
 if __name__ == "__main__":
     unittest.main()

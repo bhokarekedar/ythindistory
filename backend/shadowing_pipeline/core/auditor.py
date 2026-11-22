@@ -36,10 +36,10 @@ and return fixes as patches. Do NOT rewrite the whole script.
 
 A. STRUCTURE
  1. Valid JSON, unique ids.
- 2. Order: hook/welcome/how-to-practice narration, warm-up, 6 to 8 main parts, outro narration.
+ 2. Order: hook/welcome/how-to-practice narration, warm-up, 4 core parts (or 4-6 parts), full conversation recap, outro narration.
  3. Every section_title has chapter:true and a "spoken" version without colons.
  4. Forbidden fields anywhere: pause_seconds, speed, settings, theme.
- 5. Target 50 to 70 shadow sentences (target is ~64 shadow lines for a 15-20 min video, as each plays twice with learner pauses). 40 to 65 shadow sentences is completely acceptable. Do NOT insert filler sentences if count is in this range.
+ 5. Target 35 to 45 shadow sentences (ideal target is ~36-40 shadow lines for a 15-18 min video, as each plays twice with learner pauses). 30 to 45 shadow sentences is completely acceptable. Do NOT insert filler sentences if count is in this range.
 
 B. SHADOW SENTENCE QUALITY
  1. Length 5 to 16 words, never over 20. Flag longer ones and give a shorter version.
@@ -109,8 +109,8 @@ Rules for patches:
 - New ids must be unique (e.g. p5_10b). Never reuse a deleted id.
 - Keep patches strictly minimal: ONLY fix what is broken (e.g. add spoken phonetic field, fix clear grammar bugs, remove exact duplicate).
 - Do NOT rewrite or rephrase sentences that are already good.
-- NEVER generate bulk insert_after patches just to inflate the sentence count. 40 to 65 shadow sentences is normal and should NOT receive insertion patches.
-- If the script is within 40 to 70 shadow lines and structurally sound, set verdict to "pass" or "needs_fixes" with at most 1 to 5 targeted patches.
+- NEVER generate bulk insert_after patches just to inflate the sentence count. 30 to 45 shadow sentences is normal and should NOT receive insertion patches.
+- If the script is within 30 to 50 shadow lines and structurally sound, set verdict to "pass" or "needs_fixes" with at most 1 to 5 targeted patches.
 - Only set verdict to "major_rewrite" if the script has severe structural breakage (e.g. missing parts, corrupted syntax).
 """
 

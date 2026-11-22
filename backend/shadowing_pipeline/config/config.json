@@ -2,18 +2,22 @@
   "timing": {
     "default_repeat": 2,
     "repeat_speed_factors": [1.0, 0.95],
-    "narration_gap_seconds": 0.4,
-    "section_gap_seconds": 0.8,
+    "narration_gap_seconds": 0.3,
+    "section_gap_seconds": 0.6,
     "shadow": {
-      "min_pause_seconds": 3.0,
-      "buffer_short_range": [2.0, 3.0],
-      "buffer_long_range": [3.0, 4.0]
+      "pause_formula": "tight",
+      "pause_factor": 1.25,
+      "buffer_seconds": 0.6,
+      "min_pause_seconds": 2.2,
+      "max_pause_seconds": 8.0,
+      "buffer_short_range": [1.2, 1.8],
+      "buffer_long_range": [1.8, 2.6]
     },
     "free_answer": {
-      "pause_factor": 1.6,
-      "free_answer_pause_seconds": 12.0,
+      "pause_factor": 1.5,
+      "free_answer_pause_seconds": 10.0,
       "min_pause_seconds": 4.0,
-      "max_pause_seconds": 15.0
+      "max_pause_seconds": 12.0
     },
     "countdown_timer": {
       "enabled": true,

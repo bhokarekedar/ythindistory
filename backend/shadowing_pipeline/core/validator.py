@@ -80,7 +80,7 @@ def _check_tts_safety(text: str, spoken: Optional[str]) -> Optional[str]:
     return None
 
 
-def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause: float = 3.0) -> float:
+def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause: float = 2.5) -> float:
     """Estimates total audio & silence runtime in seconds."""
     total_sec = 0.0
 
@@ -92,13 +92,13 @@ def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause:
         audio_dur = max(1.2, word_count / 2.4)
 
         if stype == "narration":
-            total_sec += audio_dur + 0.4
+            total_sec += audio_dur + 0.3
         elif stype == "section_title":
-            total_sec += audio_dur + 0.8
+            total_sec += audio_dur + 0.6
         elif stype == "shadow":
             repeats = int(seg.get("repeat") or 2)
-            # Each repeat: speech + pause (approx audio_dur + 3.0s buffer)
-            pause = audio_dur + default_shadow_pause
+            # Tightened pause: audio_dur * 1.25 + 0.6s, clamped [2.2, 8.0]
+            pause = min(8.0, max(2.2, audio_dur * 1.25 + 0.6))
             total_sec += (audio_dur + pause) * repeats
         elif stype == "shadow_pair":
             lines = seg.get("lines", [])
@@ -107,7 +107,7 @@ def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause:
             for line in lines:
                 l_text = line.get("spoken") or line.get("text") or ""
                 l_dur = max(1.0, len(l_text.split()) / 2.4)
-                l_pause = l_dur + default_shadow_pause
+                l_pause = min(8.0, max(2.2, l_dur * 1.25 + 0.6))
                 block_sec += l_dur + l_pause
             total_sec += block_sec * repeats
         elif stype == "dialogue":
@@ -116,11 +116,11 @@ def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause:
                 for line in lines:
                     l_text = line.get("spoken") or line.get("text") or ""
                     l_dur = max(1.0, len(l_text.split()) / 2.4)
-                    total_sec += l_dur + 0.4
+                    total_sec += l_dur + 0.3
             else:
-                total_sec += audio_dur + 0.6
+                total_sec += audio_dur + 0.4
         elif stype == "free_answer":
-            total_sec += audio_dur + 12.0  # Default free answer pause
+            total_sec += audio_dur + 10.0  # Free answer pause
         else:
             total_sec += audio_dur
 
@@ -130,9 +130,9 @@ def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause:
 def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> ValidationReport:
     """Performs full validation on script JSON according to English Shadowing rules."""
     cfg = config or {}
-    expected_shadow_lines = int(cfg.get("expected_shadow_lines", 64))
-    min_duration_min = float(cfg.get("min_duration_minutes", 15.0))
-    max_duration_min = float(cfg.get("max_duration_minutes", 20.0))
+    expected_shadow_lines = int(cfg.get("expected_shadow_lines", 36))
+    min_duration_min = float(cfg.get("min_duration_minutes", 14.0))
+    max_duration_min = float(cfg.get("max_duration_minutes", 19.0))
 
     errors: List[str] = []
     warnings: List[str] = []
