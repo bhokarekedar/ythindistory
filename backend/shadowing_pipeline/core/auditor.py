@@ -36,11 +36,10 @@ and return fixes as patches. Do NOT rewrite the whole script.
 
 A. STRUCTURE
  1. Valid JSON, unique ids.
- 2. Order: hook (2 narration), welcome (3), how-to-practice (2) + shadow "Let's begin.",
-    warm-up section, 6 to 8 main parts, outro (4 narration).
+ 2. Order: hook/welcome/how-to-practice narration, warm-up, 6 to 8 main parts, outro narration.
  3. Every section_title has chapter:true and a "spoken" version without colons.
  4. Forbidden fields anywhere: pause_seconds, speed, settings, theme.
- 5. Target 120 to 150 shadow sentences (shadow_pair lines count too).
+ 5. Target 50 to 70 shadow sentences (target is ~64 shadow lines for a 15-20 min video, as each plays twice with learner pauses). 40 to 65 shadow sentences is completely acceptable. Do NOT insert filler sentences if count is in this range.
 
 B. SHADOW SENTENCE QUALITY
  1. Length 5 to 16 words, never over 20. Flag longer ones and give a shorter version.
@@ -108,9 +107,11 @@ E. LEARNING VALUE
 Rules for patches:
 - Every replaced or inserted segment must follow all the rules above and be complete.
 - New ids must be unique (e.g. p5_10b). Never reuse a deleted id.
-- Keep patches minimal: fix only what is wrong (e.g. add spoken phonetic field, fix long sentence, remove duplicate).
+- Keep patches strictly minimal: ONLY fix what is broken (e.g. add spoken phonetic field, fix clear grammar bugs, remove exact duplicate).
 - Do NOT rewrite or rephrase sentences that are already good.
-- If more than 30 percent of the script needs fixes, set verdict to "major_rewrite" and list the parts to regenerate.
+- NEVER generate bulk insert_after patches just to inflate the sentence count. 40 to 65 shadow sentences is normal and should NOT receive insertion patches.
+- If the script is within 40 to 70 shadow lines and structurally sound, set verdict to "pass" or "needs_fixes" with at most 1 to 5 targeted patches.
+- Only set verdict to "major_rewrite" if the script has severe structural breakage (e.g. missing parts, corrupted syntax).
 """
 
 
