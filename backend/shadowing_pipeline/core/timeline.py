@@ -560,47 +560,99 @@ class TimelineBuilder:
             # 5. DIALOGUE (Listen only, no repeat, no learner silence)
             # -----------------------------------------------------------------
             elif isinstance(segment, DialogueSegment):
-                default_role = "speaker_b" if "b" in segment.speaker.lower() else "speaker_a"
-                voice_id, base_speed = self.resolve_voice_info(segment.voice, default_role)
-                display_text = segment.text.strip()
-                spoken_raw = segment.spoken.strip() if segment.spoken else display_text
-                spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
-                part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
-                speaker_side = "right" if default_role == "speaker_b" else "left"
-                stress = getattr(segment, "stress", None)
+                if segment.lines:
+                    # Multi-line dialogue container
+                    for l_idx, line in enumerate(segment.lines):
+                        display_text = (line.text or line.spoken or "").strip()
+                        default_role = "speaker_a" if l_idx % 2 == 0 else "speaker_b"
+                        voice_id, base_speed = self.resolve_voice_info(line.voice, default_role)
+                        spoken_raw = line.spoken.strip() if line.spoken else display_text
+                        spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
+                        part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
 
-                audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
-                    spoken_text, voice=voice_id, speed=base_speed
-                )
-                aligned_words = align_script_words(display_text, raw_timings, dur)
+                        v_lower = (line.voice or "").lower()
+                        if "speaker_b" in v_lower or v_lower.endswith("_b") or v_lower == "b":
+                            speaker_name = "Speaker B"
+                        elif "speaker_a" in v_lower or v_lower.endswith("_a") or v_lower == "a":
+                            speaker_name = "Speaker A"
+                        else:
+                            speaker_name = "Speaker A" if l_idx % 2 == 0 else "Speaker B"
+                        speaker_side = "right" if speaker_name == "Speaker B" else "left"
+                        stress = getattr(line, "stress", None)
 
-                ev = TimelineEvent(
-                    event_id=event_id,
-                    segment_id=seg_id,
-                    event_type="SPEECH",
-                    type="speech",
-                    sub_type="dialogue",
-                    start_time=round(current_time, 3),
-                    end_time=round(current_time + dur, 3),
-                    duration=round(dur, 3),
-                    text=display_text,
-                    spoken_text=spoken_text,
-                    voice=voice_id,
-                    speed=base_speed,
-                    speaker=segment.speaker,
-                    badge_text="Dialogue",
-                    audio_path=audio_path,
-                    word_timings=aligned_words,
-                    part_label=part_lbl,
-                    stress_words=stress,
-                    scene_description=active_scene,
-                    speaker_side=speaker_side,
-                )
-                events.append(ev)
-                current_time += dur
-                event_id += 1
+                        audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
+                            spoken_text, voice=voice_id, speed=base_speed
+                        )
+                        aligned_words = align_script_words(display_text, raw_timings, dur)
 
-                current_time += self.narration_gap
+                        ev = TimelineEvent(
+                            event_id=event_id,
+                            segment_id=f"{seg_id}_L{l_idx+1}",
+                            event_type="SPEECH",
+                            type="speech",
+                            sub_type="dialogue",
+                            start_time=round(current_time, 3),
+                            end_time=round(current_time + dur, 3),
+                            duration=round(dur, 3),
+                            text=display_text,
+                            spoken_text=spoken_text,
+                            voice=voice_id,
+                            speed=base_speed,
+                            speaker=speaker_name,
+                            badge_text="Dialogue",
+                            audio_path=audio_path,
+                            word_timings=aligned_words,
+                            part_label=part_lbl,
+                            stress_words=stress,
+                            scene_description=active_scene,
+                            speaker_side=speaker_side,
+                        )
+                        events.append(ev)
+                        current_time += dur
+                        event_id += 1
+                        current_time += self.narration_gap
+                else:
+                    # Single-line dialogue
+                    display_text = (segment.text or segment.spoken or "").strip()
+                    default_role = "speaker_b" if "b" in segment.speaker.lower() else "speaker_a"
+                    voice_id, base_speed = self.resolve_voice_info(segment.voice, default_role)
+                    spoken_raw = segment.spoken.strip() if segment.spoken else display_text
+                    spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
+                    part_lbl = f"Part {current_part} of {total_parts}" if current_part > 0 and total_parts > 0 else None
+                    speaker_side = "right" if default_role == "speaker_b" else "left"
+                    stress = getattr(segment, "stress", None)
+
+                    audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
+                        spoken_text, voice=voice_id, speed=base_speed
+                    )
+                    aligned_words = align_script_words(display_text, raw_timings, dur)
+
+                    ev = TimelineEvent(
+                        event_id=event_id,
+                        segment_id=seg_id,
+                        event_type="SPEECH",
+                        type="speech",
+                        sub_type="dialogue",
+                        start_time=round(current_time, 3),
+                        end_time=round(current_time + dur, 3),
+                        duration=round(dur, 3),
+                        text=display_text,
+                        spoken_text=spoken_text,
+                        voice=voice_id,
+                        speed=base_speed,
+                        speaker=segment.speaker,
+                        badge_text="Dialogue",
+                        audio_path=audio_path,
+                        word_timings=aligned_words,
+                        part_label=part_lbl,
+                        stress_words=stress,
+                        scene_description=active_scene,
+                        speaker_side=speaker_side,
+                    )
+                    events.append(ev)
+                    current_time += dur
+                    event_id += 1
+                    current_time += self.narration_gap
 
             # -----------------------------------------------------------------
             # 6. FREE ANSWER (Question speech + single long thinking pause)

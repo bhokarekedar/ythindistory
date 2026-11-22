@@ -955,6 +955,32 @@ class TestShortsOnlyAndVoiceSettings(unittest.TestCase):
             self.assertEqual(pipeline.timeline_builder.voices_config["teacher"]["voice_id"], "af_bella")
             self.assertEqual(pipeline.timeline_builder.voices_config["teacher"]["speed"], 0.90)
 
+    def test_dialogue_with_lines_and_empty_text_healing(self):
+        # Verify script with dialogue formatted with lines and no top-level text validates cleanly
+        script_dict = {
+            "title": "Dialogue Lines Test",
+            "segments": [
+                {
+                    "id": "p1_dialogue_01",
+                    "type": "dialogue",
+                    "lines": [
+                        {"voice": "speaker_a", "text": "Hi, how are you today?"},
+                        {"voice": "speaker_b", "text": "I am doing well, thank you."}
+                    ]
+                },
+                {
+                    "id": "empty_seg_heal",
+                    "type": "dialogue",
+                    "text": "",
+                    "spoken": "This is spoken fallback."
+                }
+            ]
+        }
+        script = parse_and_validate_script(script_dict, require_youtube=False)
+        self.assertEqual(script.segments[0].id, "p1_dialogue_01")
+        self.assertIn("Hi, how are you today?", script.segments[0].text)
+        self.assertEqual(script.segments[1].text, "This is spoken fallback.")
+
 
 if __name__ == "__main__":
     unittest.main()

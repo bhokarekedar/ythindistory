@@ -98,10 +98,22 @@ class DialogueSegment(BaseModel):
     id: Optional[str] = None
     type: Literal["dialogue"]
     speaker: str = Field(default="Speaker", description="Speaker name/tag")
-    text: str = Field(min_length=1, description="Spoken dialogue text")
+    text: Optional[str] = Field(default=None, description="Spoken dialogue text")
+    lines: Optional[List[ShadowPairLine]] = None
     spoken: Optional[str] = None
     voice: Optional[str] = None
     stress: Optional[List[str]] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_dialogue_payload(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if not data.get("text") and data.get("spoken"):
+                data["text"] = data["spoken"]
+            elif not data.get("text") and data.get("lines"):
+                line_texts = [l.get("text", "") for l in data["lines"] if isinstance(l, dict) and l.get("text")]
+                data["text"] = " ".join(line_texts) or "Dialogue"
+        return data
 
 
 class FreeAnswerSegment(BaseModel):
@@ -397,8 +409,18 @@ def validate_script_full(
                             errors.append(
                                 f"Segment '{seg_id}' (shadow_pair) line #{l_idx} has unknown voice role '{l_voice}'."
                             )
+            elif seg_type == "dialogue" and isinstance(seg.get("lines"), list) and len(seg.get("lines")) > 0:
+                lines = seg.get("lines", [])
+                for l_idx, line in enumerate(lines):
+                    if not isinstance(line, dict) or not line.get("text", "").strip():
+                        errors.append(f"Segment '{seg_id}' (dialogue) line #{l_idx} has empty text.")
+                    l_voice = line.get("voice") if isinstance(line, dict) else None
+                    if l_voice and l_voice not in known_roles:
+                        errors.append(
+                            f"Segment '{seg_id}' (dialogue) line #{l_idx} has unknown voice role '{l_voice}'."
+                        )
             else:
-                text = seg.get("text", "")
+                text = seg.get("text") or seg.get("spoken", "")
                 if not isinstance(text, str) or not text.strip():
                     errors.append(f"Segment #{idx} (id='{seg_id}', type='{seg_type}') has empty text.")
 

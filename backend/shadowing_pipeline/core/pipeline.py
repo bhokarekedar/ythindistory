@@ -112,6 +112,26 @@ class ShadowingVideoPipeline:
                 except (ValueError, TypeError):
                     pass
 
+        # Auto-clean & heal segments before validation and rendering
+        cleaned_segs = []
+        for s in raw_dict.get("segments", []):
+            if not isinstance(s, dict):
+                continue
+            s_type = s.get("type")
+            # If spoken is given without text, assign text = spoken
+            if not s.get("text") and s.get("spoken"):
+                s["text"] = s["spoken"]
+            # If dialogue has lines, synthesize text
+            if s_type == "dialogue" and s.get("lines") and not s.get("text"):
+                line_texts = [l.get("text", "") for l in s["lines"] if isinstance(l, dict) and l.get("text")]
+                s["text"] = " ".join(line_texts) or "Dialogue"
+            # If completely empty placeholder segment (no text, no spoken, no lines), drop it with a warning
+            if not s.get("text") and not s.get("spoken") and not s.get("lines") and s_type != "section_title":
+                print(f"⚠️ Dropped empty placeholder segment '{s.get('id', 'unnamed')}' of type '{s_type}'")
+                continue
+            cleaned_segs.append(s)
+        raw_dict["segments"] = cleaned_segs
+
         preview_mode = preview or (preview_part is not None)
         if preview_part is not None:
             # Filter script segments to only the chosen part

@@ -111,7 +111,14 @@ def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause:
                 block_sec += l_dur + l_pause
             total_sec += block_sec * repeats
         elif stype == "dialogue":
-            total_sec += audio_dur + 0.6
+            lines = seg.get("lines")
+            if lines and isinstance(lines, list):
+                for line in lines:
+                    l_text = line.get("spoken") or line.get("text") or ""
+                    l_dur = max(1.0, len(l_text.split()) / 2.4)
+                    total_sec += l_dur + 0.4
+            else:
+                total_sec += audio_dur + 0.6
         elif stype == "free_answer":
             total_sec += audio_dur + 12.0  # Default free answer pause
         else:
@@ -221,16 +228,41 @@ def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> Va
                                     f"shadow_pair '{seg_id or idx}' line {l_idx}: stress word '{sw}' not found in line text."
                                 )
 
+        elif seg_type == "dialogue":
+            lines = seg.get("lines")
+            if lines and isinstance(lines, list) and len(lines) > 0:
+                for l_idx, line in enumerate(lines, start=1):
+                    if not isinstance(line, dict):
+                        errors.append(f"dialogue '{seg_id or idx}' line {l_idx} must be an object.")
+                        continue
+                    l_text = (line.get("text") or line.get("spoken") or "").strip()
+                    l_spoken = line.get("spoken")
+                    if not l_text:
+                        errors.append(f"dialogue '{seg_id or idx}' line {l_idx} text is empty.")
+                    else:
+                        tts_err = _check_tts_safety(l_text, l_spoken)
+                        if tts_err:
+                            errors.append(f"dialogue '{seg_id or idx}' line {l_idx}: {tts_err}")
+            else:
+                effective_txt = text or spoken
+                if not effective_txt:
+                    errors.append(f"Segment '{seg_id or idx}' of type 'dialogue' has empty text.")
+                else:
+                    tts_err = _check_tts_safety(effective_txt, spoken)
+                    if tts_err:
+                        errors.append(f"Segment '{seg_id or idx}': {tts_err}")
+
         else:
-            # narration, shadow, dialogue, free_answer
-            if not text:
+            # narration, shadow, free_answer
+            effective_txt = text or spoken
+            if not effective_txt:
                 errors.append(f"Segment '{seg_id or idx}' of type '{seg_type}' has empty text.")
             else:
-                tts_err = _check_tts_safety(text, spoken)
+                tts_err = _check_tts_safety(effective_txt, spoken)
                 if tts_err:
                     errors.append(f"Segment '{seg_id or idx}': {tts_err}")
 
-                words = text.split()
+                words = effective_txt.split()
                 if seg_type == "shadow":
                     shadow_line_count += 1
                     if len(words) > 20:
@@ -241,7 +273,7 @@ def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> Va
                 # Stress check for single segment
                 stress_words = seg.get("stress")
                 if stress_words:
-                    seg_tokens = set(_clean_word_tokens(text))
+                    seg_tokens = set(_clean_word_tokens(effective_txt))
                     for sw in stress_words:
                         cleaned_sw = re.sub(r"[^\w]", "", sw).lower()
                         if cleaned_sw and cleaned_sw not in seg_tokens:
