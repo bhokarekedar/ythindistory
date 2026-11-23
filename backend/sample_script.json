@@ -3,7 +3,8 @@
   "settings": {
     "buffer_seconds": 1.5,
     "default_repeat": 2,
-    "voice_teacher": "af_heart",
+    "voice_teacher": "af_bella",
+    "voice_speaker_a": "af_heart",
     "voice_speaker_b": "am_michael",
     "speed": 0.92
   },

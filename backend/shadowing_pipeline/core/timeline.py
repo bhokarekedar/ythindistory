@@ -147,6 +147,7 @@ class TimelineBuilder:
         self.repeat_speed_factors = timing.get("repeat_speed_factors", [1.0, 0.92])
         self.narration_gap = float(timing.get("narration_gap_seconds", 0.4))
         self.section_gap = float(timing.get("section_gap_seconds", 0.8))
+        self.section_title_duration = float(timing.get("section_title_duration", 1.5))
 
         self.shadow_timing = timing.get(
             "shadow",
@@ -173,7 +174,7 @@ class TimelineBuilder:
         target_role = role or default_role
         if target_role in self.voices_config:
             cfg = self.voices_config[target_role]
-            return cfg.get("voice_id", "af_heart"), float(cfg.get("speed", 0.92))
+            return cfg.get("voice_id", "af_bella"), float(cfg.get("speed", 0.92))
 
         # Fallback to teacher or direct voice name
         if "teacher" in self.voices_config:
@@ -361,20 +362,11 @@ class TimelineBuilder:
                 current_time += self.narration_gap
 
             # -----------------------------------------------------------------
-            # 2. SECTION TITLE
+            # 2. SECTION TITLE (Visual Title Splash Card, No Redundant TTS Audio)
             # -----------------------------------------------------------------
             elif isinstance(segment, SectionTitleSegment):
                 active_scene = getattr(segment, "scene", None)
-
-                voice_id, base_speed = self.resolve_voice_info(segment.voice, "teacher")
                 display_text = segment.text.strip()
-                spoken_raw = segment.spoken.strip() if segment.spoken else display_text
-                spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
-
-                audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
-                    spoken_text, voice=voice_id, speed=base_speed
-                )
-                aligned_words = align_script_words(display_text, raw_timings, dur)
 
                 is_chapter = getattr(segment, "chapter", False) or False
                 if is_chapter:
@@ -384,30 +376,32 @@ class TimelineBuilder:
                         "segment_id": seg_id,
                     })
 
-                total_card_dur = dur + self.section_gap
+                # Display title splash visually for 1.5s (or segment.duration) without repeating audio
+                card_dur = float(getattr(segment, "duration", None) or self.section_title_duration)
+
                 ev = TimelineEvent(
                     event_id=event_id,
                     segment_id=seg_id,
-                    event_type="SPEECH",
+                    event_type="SECTION_TITLE",
                     type="speech",
                     sub_type="section_title",
                     start_time=round(current_time, 3),
-                    end_time=round(current_time + total_card_dur, 3),
-                    duration=round(total_card_dur, 3),
+                    end_time=round(current_time + card_dur, 3),
+                    duration=round(card_dur, 3),
                     text=display_text,
-                    spoken_text=spoken_text,
-                    voice=voice_id,
-                    speed=base_speed,
+                    spoken_text="",
+                    voice="teacher",
+                    speed=1.0,
                     speaker="Teacher",
                     badge_text="Section",
-                    audio_path=audio_path,
-                    word_timings=aligned_words,
+                    audio_path=None,
+                    word_timings=[],
                     chapter=is_chapter,
                     part_label=part_lbl,
                     scene_description=active_scene,
                 )
                 events.append(ev)
-                current_time += total_card_dur
+                current_time += card_dur
                 event_id += 1
 
             # -----------------------------------------------------------------

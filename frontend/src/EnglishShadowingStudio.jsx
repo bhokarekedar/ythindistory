@@ -3,8 +3,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 const BACKEND_BASE = 'http://localhost:8000';
 
 const KOKORO_VOICE_OPTIONS = [
-  { id: 'af_heart', name: 'Heart (US Female - Warm / Teacher Default)', accent: 'US 🇺🇸' },
-  { id: 'af_bella', name: 'Bella (US Female - Soft / Speaker A Default)', accent: 'US 🇺🇸' },
+  { id: 'af_bella', name: 'Bella (US Female - Soft & Expressive / Teacher Default)', accent: 'US 🇺🇸' },
+  { id: 'af_heart', name: 'Heart (US Female - Warm & Clear / Speaker A Default)', accent: 'US 🇺🇸' },
   { id: 'af_nicole', name: 'Nicole (US Female - Clear & Bright)', accent: 'US 🇺🇸' },
   { id: 'af_sarah', name: 'Sarah (US Female - Natural / Casual)', accent: 'US 🇺🇸' },
   { id: 'am_michael', name: 'Michael (US Male - Friendly & Confident / Speaker B Default)', accent: 'US 🇺🇸' },
@@ -83,13 +83,13 @@ const sampleScript = {
   ],
   "settings": {
     "voices": {
-      "speaker_a": { "voice_id": "af_bella", "speed": 0.8 },
+      "speaker_a": { "voice_id": "af_heart", "speed": 0.8 },
       "speaker_b": { "voice_id": "am_michael", "speed": 0.8 },
-      "teacher": { "voice_id": "af_heart", "speed": 0.8 }
+      "teacher": { "voice_id": "af_bella", "speed": 0.8 }
     },
-    "voice_speaker_a": "af_bella",
+    "voice_speaker_a": "af_heart",
     "voice_speaker_b": "am_michael",
-    "voice_teacher": "af_heart",
+    "voice_teacher": "af_bella",
     "speed_speaker_a": 0.8,
     "speed_speaker_b": 0.8,
     "speed": 0.8
@@ -323,20 +323,20 @@ export default function EnglishShadowingStudio() {
       const s = p.settings || {};
       const v = s.voices || {};
       return {
-        speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_bella',
+        speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_heart',
         speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : (s.speed_speaker_a !== undefined ? s.speed_speaker_a : 0.8),
         speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_michael',
         speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : (s.speed_speaker_b !== undefined ? s.speed_speaker_b : 0.8),
-        teacherVoice: v.teacher?.voice_id || s.voice_teacher || 'af_heart',
+        teacherVoice: v.teacher?.voice_id || s.voice_teacher || 'af_bella',
         teacherSpeed: v.teacher?.speed !== undefined ? v.teacher.speed : (s.speed !== undefined ? s.speed : 0.8),
       };
     } catch (_) {
       return {
-        speakerAVoice: 'af_bella',
+        speakerAVoice: 'af_heart',
         speakerASpeed: 0.8,
         speakerBVoice: 'am_michael',
         speakerBSpeed: 0.8,
-        teacherVoice: 'af_heart',
+        teacherVoice: 'af_bella',
         teacherSpeed: 0.8,
       };
     }
@@ -347,9 +347,9 @@ export default function EnglishShadowingStudio() {
       const parsed = JSON.parse(scriptJson);
       parsed.settings = parsed.settings || {};
       parsed.settings.voices = parsed.settings.voices || {
-        speaker_a: { voice_id: 'af_bella', speed: 0.8 },
+        speaker_a: { voice_id: 'af_heart', speed: 0.8 },
         speaker_b: { voice_id: 'am_michael', speed: 0.8 },
-        teacher: { voice_id: 'af_heart', speed: 0.8 }
+        teacher: { voice_id: 'af_bella', speed: 0.8 }
       };
       if (!parsed.settings.voices[role]) {
         parsed.settings.voices[role] = {};
@@ -892,7 +892,7 @@ export default function EnglishShadowingStudio() {
                 role: 'speaker_a',
                 label: '👩 Speaker A',
                 sub: 'Emma • Left Dialogue Speaker',
-                defaultId: 'af_bella',
+                defaultId: 'af_heart',
                 accentColor: '#38bdf8',
                 currentVoice: vSet.speakerAVoice,
                 currentSpeed: vSet.speakerASpeed,
@@ -910,7 +910,7 @@ export default function EnglishShadowingStudio() {
                 role: 'teacher',
                 label: '🧑‍🏫 Teacher',
                 sub: 'Lead Teacher & Narrator',
-                defaultId: 'af_heart',
+                defaultId: 'af_bella',
                 accentColor: '#fb923c',
                 currentVoice: vSet.teacherVoice,
                 currentSpeed: vSet.teacherSpeed,

@@ -155,8 +155,11 @@ class VisualEngine:
                 if cpath.exists():
                     try:
                         im = Image.open(cpath).convert("RGBA")
-                        im.thumbnail((560, 680), Image.Resampling.LANCZOS)
-                        return im
+                        # Scale to consistent presenter height (760px) so character anchors cleanly flush to bottom
+                        target_h = 760
+                        scale = target_h / float(im.height)
+                        new_w = int(round(im.width * scale))
+                        return im.resize((new_w, target_h), Image.Resampling.LANCZOS)
                     except Exception as e:
                         logger.warning(f"Failed to load character {cpath}: {e}")
         return None
@@ -372,7 +375,10 @@ class VisualEngine:
         if event.sub_type != "section_title":
             active_illus = self._resolve_scene_image(event) or self.illustration_img
             if active_illus:
-                pos = tuple(self.theme["layout"]["illustration_pos"])
+                base_x = int(self.theme["layout"]["illustration_pos"][0])
+                # Stick character firmly to the bottom of the video frame (no mid-air floating)
+                char_y = self.height - active_illus.height
+
                 # Subtle breathing pulse during active speech (1.0 to 1.012 scale)
                 if is_speech and self.config.get("visual", {}).get("enable_character_pulse", True):
                     import math
@@ -381,11 +387,12 @@ class VisualEngine:
                     ph = int(round(active_illus.height * pulse))
                     scaled_illus = active_illus.resize((pw, ph), Image.Resampling.BILINEAR)
                     dx = (pw - active_illus.width) // 2
-                    dy = ph - active_illus.height
-                    char_pos = (pos[0] - dx, pos[1] - dy)
+                    # Anchor firmly to bottom edge of video so feet/waist never lift
+                    char_pos = (base_x - dx, self.height - ph)
                     frame.paste(scaled_illus, char_pos, scaled_illus)
                 else:
-                    frame.paste(active_illus, pos, active_illus)
+                    char_pos = (base_x, char_y)
+                    frame.paste(active_illus, char_pos, active_illus)
 
         if self.logo_img:
             pos = tuple(self.theme["layout"]["logo_pos"])
@@ -485,7 +492,7 @@ class VisualEngine:
         line_spacing = 16
         total_text_h = sum(line_heights) + (len(chosen_lines) - 1) * line_spacing
 
-        badge_text = "SECTION BREAK"
+        badge_text = event.part_label or "CHAPTER"
         b_box = self.font_badge.getbbox(badge_text)
         bw = b_box[2] - b_box[0] + 40
         bh = b_box[3] - b_box[1] + 20

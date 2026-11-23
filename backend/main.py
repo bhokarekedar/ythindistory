@@ -2376,7 +2376,7 @@ class ShadowingGenerateRequest(BaseModel):
     shorts_only: bool = False
 
 class ShadowingVoiceSampleRequest(BaseModel):
-    voice: str = "af_heart"
+    voice: str = "af_bella"
     speed: float = 0.85
     role: Optional[str] = "teacher"
     text: Optional[str] = None

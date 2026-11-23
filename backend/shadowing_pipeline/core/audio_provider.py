@@ -51,17 +51,17 @@ def get_kokoro_pipeline(lang_code: str = "a"):
 def map_to_kokoro_voice(voice: str) -> Tuple[str, str]:
     """Map voice names or aliases to (kokoro_voice_id, lang_code)."""
     if not voice:
-        return "af_heart", "a"
+        return "af_bella", "a"
     v = voice.lower().strip()
-    # Common mappings
-    if v in ["samantha", "victoria", "karen", "female", "teacher", "af_heart", "heart"]:
+    # Common mappings (Teacher: af_bella, Speaker A: af_heart, Speaker B: am_michael)
+    if v in ["teacher", "samantha", "victoria", "karen", "female", "af_bella", "bella"]:
+        return "af_bella", "a"
+    if v in ["speaker_a", "af_heart", "heart"]:
         return "af_heart", "a"
     if v in ["alex", "daniel", "fred", "male", "speaker_b", "am_michael", "michael", "am_michel", "michel"]:
         return "am_michael", "a"
     if v in ["am_adam", "adam"]:
         return "am_adam", "a"
-    if v in ["af_bella", "bella"]:
-        return "af_bella", "a"
     if v in ["af_nicole", "nicole"]:
         return "af_nicole", "a"
     if v in ["af_sarah", "sarah"]:
@@ -79,7 +79,7 @@ def map_to_kokoro_voice(voice: str) -> Tuple[str, str]:
     if v.startswith("af_") or v.startswith("am_"):
         return v, "a"
 
-    return "af_heart", "a"
+    return "af_bella", "a"
 
 
 def compute_audio_hash(text: str, voice: str, speed: float = 0.92) -> str:

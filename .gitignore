@@ -10,6 +10,10 @@ backend/temp/
 shadowing_pipeline/assets/audio_cache/
 backend/shadowing_pipeline/assets/audio_cache/
 
+# Scenario Assets
+backend/shadowing_pipeline/assets/scenarios/
+shadowing_pipeline/assets/scenarios/
+
 # Python & Environment
 __pycache__/
 *.py[cod]

@@ -1083,6 +1083,55 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
         p_long = builder.calc_shadow_pause(6.5, "This is a very long response that takes quite a bit of time.")
         self.assertEqual(p_long, 8.0)
 
+    def test_section_title_silent_visual_splash_card(self):
+        """Verify section title cards are displayed silently for 1.5s without generating or repeating audio."""
+        script_dict = {
+            "title": "Title Card Test",
+            "segments": [
+                {"id": "hook_01", "type": "narration", "text": "Now our story begins."},
+                {"id": "p1_title", "type": "section_title", "text": "Part 1: Saying Hello at the Office", "chapter": True},
+                {"id": "p1_01", "type": "shadow", "text": "Good morning. It's nice to meet you."},
+            ],
+        }
+        script_obj = parse_and_validate_script(script_dict, require_youtube=False)
+        mock_provider = MockAudioProvider()
+        builder = TimelineBuilder(mock_provider)
+        events = builder.build_timeline(script_obj)
+
+        title_events = [e for e in events if e.sub_type == "section_title"]
+        self.assertEqual(len(title_events), 1)
+        te = title_events[0]
+
+        # 1. Verify duration is exactly 1.5s (clean visual splash)
+        self.assertEqual(te.duration, 1.5)
+        # 2. Verify NO audio is generated or played
+        self.assertIsNone(te.audio_path)
+        self.assertEqual(te.spoken_text, "")
+        self.assertEqual(te.word_timings, [])
+        # 3. Verify chapter is recorded accurately
+        self.assertTrue(te.chapter)
+        self.assertEqual(len(builder.chapters), 1)
+        self.assertEqual(builder.chapters[0]["title"], "Part 1: Saying Hello at the Office")
+
+    def test_swapped_default_voices_teacher_and_speaker_a(self):
+        """Verify Teacher voice is af_bella and Speaker A voice is af_heart."""
+        from shadowing_pipeline.core.audio_provider import map_to_kokoro_voice
+        from shadowing_pipeline.core.timeline import TimelineBuilder
+
+        builder = TimelineBuilder(MockAudioProvider())
+        v_teacher, _ = builder.resolve_voice_info("teacher")
+        v_speaker_a, _ = builder.resolve_voice_info("speaker_a")
+        v_speaker_b, _ = builder.resolve_voice_info("speaker_b")
+
+        self.assertEqual(v_teacher, "af_bella")
+        self.assertEqual(v_speaker_a, "af_heart")
+        self.assertEqual(v_speaker_b, "am_michael")
+
+        # Verify alias mapping
+        self.assertEqual(map_to_kokoro_voice("teacher")[0], "af_bella")
+        self.assertEqual(map_to_kokoro_voice("speaker_a")[0], "af_heart")
+        self.assertEqual(map_to_kokoro_voice("speaker_b")[0], "am_michael")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,9 +3,12 @@
 
 import copy
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger("shadowing_pipeline.pipeline")
 from shadowing_pipeline.core.audio_builder import AudioBuilder
 from shadowing_pipeline.core.audio_provider import AudioProvider
 from shadowing_pipeline.core.exporters import (
@@ -112,11 +115,12 @@ class ShadowingVideoPipeline:
                 except (ValueError, TypeError):
                     pass
 
-        # Configure dynamic scenario if provided in script root or settings
-        scenario_id = raw_dict.get("scenario") or script_settings.get("scenario")
+        # Configure dynamic scenario if provided in script root or settings, or auto-infer from content
+        scenario_id = raw_dict.get("scenario") or script_settings.get("scenario") or self._infer_scenario(raw_dict)
         if scenario_id:
             try:
                 self.visual_engine.set_scenario(scenario_id)
+                logger.info(f"VisualEngine loaded scenario '{scenario_id}'")
             except Exception as e:
                 logger.warning(f"Failed to set scenario '{scenario_id}': {e}")
 
@@ -383,6 +387,92 @@ class ShadowingVideoPipeline:
             print(f"⚠️ Note: Error during post-render cache cleanup: {cleanup_err}")
 
         return result_dict
+
+    def _infer_scenario(self, raw_dict: dict) -> Optional[str]:
+        """Auto-infers matching scenario ID from script title, settings, or content."""
+        manifest_path = PACKAGE_DIR / "assets" / "scenarios" / "scenarios_manifest.json"
+        scenarios = []
+        if manifest_path.exists():
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as f:
+                    scenarios = json.load(f).get("scenarios", [])
+            except Exception:
+                pass
+
+        title = str(raw_dict.get("title") or "").lower()
+        settings = raw_dict.get("settings") or {}
+        topic = str(settings.get("topic") or raw_dict.get("topic") or raw_dict.get("focus") or "").lower()
+        target_text = f"{title} {topic}"
+
+        # 1. Exact or substring match against scenario ID or scenario title
+        for sc in scenarios:
+            sid = sc.get("id", "").lower()
+            stitle = sc.get("title", "").lower()
+            if sid and (sid in target_text or sid.replace("_", " ") in target_text or stitle in target_text):
+                return sc.get("id")
+
+        # 2. Key phrase heuristics
+        heuristics = {
+            "doctor": "doctor_visit",
+            "clinic": "doctor_visit",
+            "symptom": "doctor_visit",
+            "pharmacy": "pharmacy",
+            "medicine": "pharmacy",
+            "prescription": "pharmacy",
+            "restaurant": "restaurant",
+            "dining": "restaurant",
+            "order food": "restaurant",
+            "menu": "restaurant",
+            "airport": "airport",
+            "flight": "airport",
+            "boarding": "airport",
+            "hotel": "hotel",
+            "check in": "hotel",
+            "room service": "hotel",
+            "interview": "job_interview_office",
+            "resume": "job_interview_office",
+            "fresher": "interview_freshers",
+            "ielts": "ielts_speaking_part1",
+            "grocery": "grocery_shopping",
+            "supermarket": "grocery_shopping",
+            "shopping": "clothes_shopping",
+            "subway": "public_transport",
+            "metro": "public_transport",
+            "bus": "public_transport",
+            "transit": "public_transport",
+            "taxi": "taxi_ride_apps",
+            "uber": "taxi_ride_apps",
+            "cab": "taxi_ride_apps",
+            "bank": "bank",
+            "account": "bank",
+            "phone call": "phone_calls",
+            "apartment": "renting_apartment",
+            "landlord": "renting_apartment",
+            "salon": "salon_barber",
+            "barber": "salon_barber",
+            "haircut": "salon_barber",
+            "repair": "home_repairs",
+            "meeting": "team_meetings",
+            "presentation": "giving_presentations",
+            "customer": "customer_service",
+            "raise": "asking_raise_promotion",
+            "promotion": "asking_raise_promotion",
+            "conflict": "feedback_conflict_work",
+            "college": "college_life",
+            "university": "college_life",
+            "visa": "visa_interview",
+            "weather": "weather_seasons",
+            "routine": "daily_routine",
+            "family": "family_friends",
+            "introduce": "introducing_yourself",
+            "introducing": "introducing_yourself",
+        }
+
+        for keyword, sc_id in heuristics.items():
+            if keyword in target_text:
+                return sc_id
+
+        return "general"
 
     def export_metadata_only(
         self,

@@ -4,6 +4,7 @@
     "repeat_speed_factors": [1.0, 0.95],
     "narration_gap_seconds": 0.3,
     "section_gap_seconds": 0.6,
+    "section_title_duration": 1.5,
     "shadow": {
       "pause_formula": "tight",
       "pause_factor": 1.25,
@@ -30,13 +31,13 @@
   },
   "voices": {
     "teacher": {
-      "voice_id": "af_heart",
+      "voice_id": "af_bella",
       "speed": 0.8,
       "lang_code": "a",
       "name": "Teacher"
     },
     "speaker_a": {
-      "voice_id": "af_bella",
+      "voice_id": "af_heart",
       "speed": 0.8,
       "lang_code": "a",
       "name": "Emma"

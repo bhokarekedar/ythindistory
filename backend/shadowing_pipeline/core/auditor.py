@@ -27,7 +27,7 @@ and return fixes as patches. Do NOT rewrite the whole script.
   shadow sentence must appear only once in the JSON.
 - shadow_pair: lines played in order with pauses, then the block repeats twice.
 - narration: spoken once, no pause. dialogue: listen only. free_answer: question, then a
-  long learner pause. section_title: title card, needs chapter:true and "spoken".
+  long learner pause. section_title: visual-only title splash card (shown for 1.5s, no spoken audio), needs chapter:true.
 - Allowed types: narration, section_title, shadow, shadow_pair, dialogue, free_answer.
 - Allowed fields: id, type, text, spoken, voice, repeat, chapter, lines.
 - Voice roles: teacher, speaker_a, speaker_b.
@@ -68,6 +68,7 @@ D. NARRATION QUALITY
  4. Each part has 1 to 2 narration segments explaining when and why to use this English.
  5. Narration segments over 60 words should be split into two segments.
  6. The outro has a recap of skills, a comment challenge and "keep speaking English."
+ 7. Avoid redundant repetition: narration before a part must not verbatim repeat the exact phrase of the section title or shadow line (e.g. avoid 'first we practice saying hello' right before 'Part 1: Saying Hello at the Office'). Keep transitions natural and contextual.
 
 E. LEARNING VALUE
  1. Is there enough variety across parts? Flag a part that is repetitive or thin.
