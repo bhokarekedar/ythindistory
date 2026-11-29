@@ -127,6 +127,8 @@ class AudioSynchronizer:
         4. Color & Luminance Grading + Dynamic Film Grain Noise.
         """
         if use_blur_canvas:
+            if clip_duration > 0.0:
+                v_stream = v_stream.filter("fps", fps=30, round="near").filter("settb", "AVTB")
             split = v_stream.split()
             bg = split[0]
             fg = split[1]
@@ -145,9 +147,7 @@ class AudioSynchronizer:
                 )
                 y_expr = "(ih-590)*0.20" if hide_bottom_subs else "(ih-590)/2"
                 fg = (
-                    fg.filter("fps", fps=30, round="near")
-                    .filter("settb", "AVTB")
-                    .filter("scale", 1050, 590, force_original_aspect_ratio="increase")
+                    fg.filter("scale", 1050, 590, force_original_aspect_ratio="increase")
                     .filter("crop", 1050, 590)
                     .filter("scale", w=f"iw*({zoom_expr})", h=-2, eval="frame")
                     .filter("crop", 1050, 590, "(iw-1050)/2", y_expr)
@@ -165,7 +165,7 @@ class AudioSynchronizer:
             fg = fg.filter("setsar", 1)
 
             # Center overlay
-            v_stream = ffmpeg.overlay(bg, fg, x="(W-w)/2", y="(H-h)/2")
+            v_stream = ffmpeg.overlay(bg, fg, x="(W-w)/2", y="(H-h)/2", shortest=1)
         else:
             if clip_duration > 0.0:
                 d_safe = max(0.1, float(clip_duration))
@@ -563,7 +563,7 @@ class AudioSynchronizer:
                     seek_pt = max(0.0, gap_start - 2.0)
                     trim_off = gap_start - seek_pt
                     v = (
-                        ffmpeg.input(original_video_path, ss=seek_pt).video
+                        ffmpeg.input(original_video_path, ss=seek_pt, t=round(trim_off + gap_dur + 0.5, 3)).video
                         .filter("trim", start=trim_off, duration=gap_dur)
                         .filter("setpts", "PTS-STARTPTS")
                     )
@@ -661,7 +661,7 @@ class AudioSynchronizer:
                         sp = max(0.0, cs - 2.0)
                         off = cs - sp
                         sv = (
-                            ffmpeg.input(original_video_path, ss=sp).video
+                            ffmpeg.input(original_video_path, ss=sp, t=round(off + d_k_raw + 0.5, 3)).video
                             .filter("trim", start=off, duration=d_k_raw)
                             .filter("setpts", f"{pts_stretch:.6f}*(PTS-STARTPTS)" if pts_stretch != 1.0 else "PTS-STARTPTS")
                         )
