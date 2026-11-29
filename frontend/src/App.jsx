@@ -7,6 +7,7 @@ import LiveStreamClipper from './LiveStreamClipper'
 
 const RECAP_WEBHOOK_URL = 'http://localhost:5678/webhook/video-complete'
 const THRILLER_WEBHOOK_URL = 'http://localhost:5678/webhook/2a1c46d4-d081-420d-af06-7cc5d94ddaa6'
+const DEFAULT_MOVIES_DIR = '/Users/kedarbhokare/Desktop/code/ytstoryhindiautomation/backend/donwloadedmovies'
 
 function App() {
   const [activeAppTab, setActiveAppTab] = useState('viral_clip') // 'viral_clip' or 'story_studio'
@@ -42,15 +43,28 @@ function App() {
   const [burnSubtitles, setBurnSubtitles] = useState(true)
   const [localMovies, setLocalMovies] = useState([])
 
-  // Script Review & Dynamic Resume State
+  // Script & Metadata Review & Dynamic Resume State
   const [waitingReview, setWaitingReview] = useState(false)
   const [scriptInfo, setScriptInfo] = useState(null)
-  const [showScriptEditor, setShowScriptEditor] = useState(false)
-  const [scriptSegments, setScriptSegments] = useState([])
-  const [scriptFilter, setScriptFilter] = useState('')
+  const [combinedJsonText, setCombinedJsonText] = useState('')
+  const [jsonCopied, setJsonCopied] = useState(false)
+  const [isLoadingJson, setIsLoadingJson] = useState(false)
   const [isResuming, setIsResuming] = useState(false)
   const [isSavingScript, setIsSavingScript] = useState(false)
   const [scriptSaveMessage, setScriptSaveMessage] = useState('')
+
+  // Channel 3: Full Movie Transcription Extract & Copy State
+  const [fullMovieTranscript, setFullMovieTranscript] = useState('')
+  const [isExtractingTranscript, setIsExtractingTranscript] = useState(false)
+  const [transcriptCopied, setTranscriptCopied] = useState(false)
+  const [transcriptMeta, setTranscriptMeta] = useState(null)
+  const [fullMovieJsonInput, setFullMovieJsonInput] = useState('')
+  const [fullMovieJsonError, setFullMovieJsonError] = useState('')
+  const [isGeneratingFromJson, setIsGeneratingFromJson] = useState(false)
+  const [continuationJsonInput, setContinuationJsonInput] = useState('')
+  const [continuationMessage, setContinuationMessage] = useState('')
+  const [hideBottomSubs, setHideBottomSubs] = useState(false)
+  const [audioWarnings, setAudioWarnings] = useState([])
 
   // Visual Storyboard Review & Scene Regeneration State
   const [waitingVisualReview, setWaitingVisualReview] = useState(false)
@@ -174,8 +188,8 @@ function App() {
       setEvaluation(null)
       setWaitingReview(false)
       setScriptInfo(null)
-      setShowScriptEditor(false)
-      setScriptSegments([])
+      setCombinedJsonText('')
+      setScriptSaveMessage('')
     } catch (err) {
       setStatus(`Error: ${err.message}`)
     }
@@ -185,13 +199,19 @@ function App() {
     if (!jobId) return
     setIsResuming(true)
     try {
+      if (combinedJsonText.trim()) {
+        const savedOk = await handleSaveScript()
+        if (!savedOk) {
+          setIsResuming(false)
+          return
+        }
+      }
       const res = await fetch(`http://localhost:8000/api/resume/${jobId}`, {
         method: 'POST'
       })
-      const data = await res.json()
+      await res.json()
       setStatus('Resuming pipeline: generating voiceover and rendering video...')
       setWaitingReview(false)
-      setShowScriptEditor(false)
     } catch (err) {
       alert(`Error resuming pipeline: ${err.message}`)
     } finally {
@@ -215,7 +235,8 @@ function App() {
     setShowVisualReview(false)
     setVisualData(null)
     setScriptInfo(null)
-    setShowScriptEditor(false)
+    setCombinedJsonText('')
+    setScriptSaveMessage('')
   }
 
   const fetchVisualData = async (jid) => {
@@ -283,33 +304,270 @@ function App() {
     }
   }
 
-  const handleOpenScriptEditor = async () => {
-    if (!jobId) return
-    setShowScriptEditor(true)
+  const loadCombinedReviewJson = async (targetJobId) => {
+    const jid = targetJobId || jobId
+    if (!jid) return
+    setIsLoadingJson(true)
     setScriptSaveMessage('')
     try {
-      const res = await fetch(`http://localhost:8000/api/script/${jobId}`)
+      const res = await fetch(`http://localhost:8000/api/script/${jid}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
-      setScriptSegments(data.segments || [])
+      const combined = {
+        youtube_metadata: data.youtube_metadata || {},
+        segments: data.segments || []
+      }
+      setCombinedJsonText(JSON.stringify(combined, null, 2))
     } catch (err) {
-      alert(`Error loading script: ${err.message}`)
+      setScriptSaveMessage(`❌ Error loading JSON: ${err.message}`)
+    } finally {
+      setIsLoadingJson(false)
+    }
+  }
+
+  const handleCopyCombinedJson = async () => {
+    if (!combinedJsonText) return
+    try {
+      await navigator.clipboard.writeText(combinedJsonText)
+      setJsonCopied(true)
+      setTimeout(() => setJsonCopied(false), 2000)
+    } catch (err) {
+      alert('Failed to copy to clipboard: ' + err.message)
+    }
+  }
+
+  const handlePickMovieFile = async () => {
+    try {
+      const res = await fetch('http://localhost:8000/api/full-movie/pick-file')
+      const data = await res.json()
+      if (data.status === 'selected' && data.path) {
+        setUrl(data.path)
+      }
+    } catch (err) {
+      alert(`Could not open file picker: ${err.message}`)
+    }
+  }
+
+  const handleExtractFullMovieTranscript = async (preferredLang = 'eng') => {
+    if (!url || !url.trim()) {
+      alert('Please select or enter a local movie file path first.')
+      return
+    }
+    setIsExtractingTranscript(true)
+    setTranscriptMeta(null)
+    try {
+      const res = await fetch('http://localhost:8000/api/full-movie/extract-transcript', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim(), preferred_lang: preferredLang })
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`)
+      }
+      setFullMovieTranscript(data.transcript_text || '')
+      setTranscriptMeta({
+        totalLines: data.total_lines || 0,
+        transcriptPath: data.transcript_path || ''
+      })
+    } catch (err) {
+      alert(`Error extracting transcription: ${err.message}`)
+    } finally {
+      setIsExtractingTranscript(false)
+    }
+  }
+
+  const handleCopyFullMovieTranscript = async () => {
+    if (!fullMovieTranscript) return
+    try {
+      await navigator.clipboard.writeText(fullMovieTranscript)
+      setTranscriptCopied(true)
+      setTimeout(() => setTranscriptCopied(false), 2000)
+    } catch (err) {
+      alert('Failed to copy transcription: ' + err.message)
+    }
+  }
+
+  const _stripJsonFences = (raw) => {
+    const noFences = raw.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim()
+    const firstObj = noFences.indexOf('{')
+    const firstArr = noFences.indexOf('[')
+    if (firstObj !== -1 && (firstArr === -1 || firstObj < firstArr)) {
+      const lastObj = noFences.lastIndexOf('}')
+      return lastObj > firstObj ? noFences.slice(firstObj, lastObj + 1) : noFences
+    }
+    if (firstArr !== -1) {
+      const lastArr = noFences.lastIndexOf(']')
+      return lastArr > firstArr ? noFences.slice(firstArr, lastArr + 1) : noFences
+    }
+    return noFences
+  }
+
+  const handleAppendContinuationJson = () => {
+    setContinuationMessage('')
+    setFullMovieJsonError('')
+    if (!fullMovieJsonInput.trim()) {
+      setContinuationMessage('❌ Paste Part 1 JSON in the main box first.')
+      return
+    }
+    if (!continuationJsonInput.trim()) {
+      setContinuationMessage('❌ Paste the continuation JSON chunk first.')
+      return
+    }
+
+    let mainObj
+    try {
+      mainObj = JSON.parse(_stripJsonFences(fullMovieJsonInput))
+    } catch (e) {
+      setContinuationMessage(`❌ Main JSON is invalid: ${e.message}`)
+      return
+    }
+    if (!mainObj || typeof mainObj !== 'object' || !Array.isArray(mainObj.segments)) {
+      setContinuationMessage('❌ Main JSON must be an object containing a "segments" array.')
+      return
+    }
+
+    let chunkObj
+    try {
+      chunkObj = JSON.parse(_stripJsonFences(continuationJsonInput))
+    } catch (e) {
+      setContinuationMessage(`❌ Continuation JSON is invalid: ${e.message}`)
+      return
+    }
+
+    const newSegments = Array.isArray(chunkObj)
+      ? chunkObj
+      : (chunkObj && Array.isArray(chunkObj.segments) ? chunkObj.segments : null)
+
+    if (!newSegments || newSegments.length === 0) {
+      setContinuationMessage('❌ Continuation JSON must contain a non-empty "segments" array.')
+      return
+    }
+
+    const mergedSegments = [...mainObj.segments, ...newSegments]
+    const updatedMeta = { ...(mainObj.video_meta || {}) }
+    updatedMeta.total_segments = mergedSegments.length
+    const chunkStatus = chunkObj && !Array.isArray(chunkObj)
+      ? (chunkObj.status || (chunkObj.video_meta && chunkObj.video_meta.status))
+      : null
+    if (chunkStatus === 'complete') {
+      updatedMeta.status = 'complete'
+      delete updatedMeta.next_id
+    }
+
+    const mergedObj = {
+      ...(mainObj.continuity_ledger ? { continuity_ledger: mainObj.continuity_ledger } : {}),
+      video_meta: updatedMeta,
+      segments: mergedSegments,
+    }
+    setFullMovieJsonInput(JSON.stringify(mergedObj, null, 2))
+    setContinuationJsonInput('')
+    setContinuationMessage(`✅ Merged +${newSegments.length} segments! Total now: ${mergedSegments.length} segments.`)
+  }
+
+  const handleGenerateFullMovieFromJson = async (targetLang = 'english') => {
+    setFullMovieJsonError('')
+    if (!url || !url.trim()) {
+      setFullMovieJsonError('❌ Please select or enter a local movie file path first.')
+      return
+    }
+    if (!fullMovieJsonInput.trim()) {
+      setFullMovieJsonError('❌ Please paste the external LLM JSON first.')
+      return
+    }
+
+    let parsed
+    try {
+      parsed = JSON.parse(fullMovieJsonInput)
+    } catch (e) {
+      setFullMovieJsonError(`❌ Invalid JSON: ${e.message}`)
+      return
+    }
+
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.segments) || parsed.segments.length === 0) {
+      setFullMovieJsonError('❌ JSON must be an object with a non-empty "segments" array.')
+      return
+    }
+
+    setIsGeneratingFromJson(true)
+    setAudioWarnings([])
+    setStatus('Starting Full Movie Recap video generation from pasted JSON...')
+    setJobId(null)
+    setVideoUrl(null)
+    try {
+      const res = await fetch('http://localhost:8000/api/full-movie/generate-from-json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: url.trim(),
+          target_language: targetLang,
+          script_json: parsed,
+          webhook_url: webhookUrl || undefined,
+          watermark,
+          textWatermark,
+          burn_subtitles: burnSubtitles,
+          hide_bottom_subs: hideBottomSubs
+        })
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`)
+      }
+      if (Array.isArray(data.audio_warnings) && data.audio_warnings.length > 0) {
+        setAudioWarnings(data.audio_warnings)
+      }
+      setJobId(data.job_id)
+    } catch (err) {
+      setFullMovieJsonError(`❌ ${err.message}`)
+      setStatus(`Error: ${err.message}`)
+    } finally {
+      setIsGeneratingFromJson(false)
     }
   }
 
   const handleSaveScript = async () => {
-    if (!jobId) return
+    if (!jobId) return false
     setIsSavingScript(true)
     setScriptSaveMessage('')
     try {
+      let parsed
+      try {
+        parsed = JSON.parse(combinedJsonText)
+      } catch (parseErr) {
+        setScriptSaveMessage(`❌ Invalid JSON format: ${parseErr.message}`)
+        return false
+      }
+
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        setScriptSaveMessage('❌ Root JSON must be an object with "youtube_metadata" and "segments".')
+        return false
+      }
+      if (!Array.isArray(parsed.segments) || parsed.segments.length === 0) {
+        setScriptSaveMessage('❌ "segments" must be a non-empty array.')
+        return false
+      }
+      if (parsed.youtube_metadata !== undefined && (typeof parsed.youtube_metadata !== 'object' || Array.isArray(parsed.youtube_metadata) || parsed.youtube_metadata === null)) {
+        setScriptSaveMessage('❌ "youtube_metadata" must be a JSON object.')
+        return false
+      }
+
       const res = await fetch(`http://localhost:8000/api/script/${jobId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ segments: scriptSegments })
+        body: JSON.stringify({
+          youtube_metadata: parsed.youtube_metadata ?? {},
+          segments: parsed.segments
+        })
       })
-      const data = await res.json()
-      setScriptSaveMessage(`✅ Script saved (${scriptSegments.length} segments)! Click 'Resume' below when ready.`)
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.detail || `HTTP ${res.status}`)
+      }
+      setScriptSaveMessage(`✅ Saved YouTube metadata + ${parsed.segments.length} segments! Ready to resume.`)
+      return true
     } catch (err) {
-      setScriptSaveMessage(`❌ Error saving script: ${err.message}`)
+      setScriptSaveMessage(`❌ Error saving JSON: ${err.message}`)
+      return false
     } finally {
       setIsSavingScript(false)
     }
@@ -333,6 +591,9 @@ function App() {
               videoId: data.video_id,
               channelType: data.channel_type
             })
+            if (!combinedJsonText) {
+              loadCombinedReviewJson(jobId)
+            }
           } else {
             setWaitingReview(false)
           }
@@ -716,7 +977,10 @@ function App() {
             onClick={() => { 
               setChannelType('full_movie'); 
               setSnapshotImg(null); 
-              setWebhookUrl(''); // Auto-upload stopped for full movie local testing
+              setWebhookUrl(RECAP_WEBHOOK_URL);
+              if (!url || url.startsWith('http')) {
+                setUrl(localMovies[0]?.path || DEFAULT_MOVIES_DIR);
+              }
               fetchLocalMovies();
             }}
             style={{
@@ -820,42 +1084,78 @@ function App() {
               }}
             />
           </div>
+        ) : channelType === 'full_movie' ? (
+          <div style={{ width: '100%', marginBottom: '10px', textAlign: 'left' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap' }}>
+              <select
+                value={localMovies.some((m) => m.path === url) ? url : ''}
+                onChange={(e) => { if (e.target.value) setUrl(e.target.value) }}
+                style={{
+                  flex: 1,
+                  minWidth: '240px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #4b5563',
+                  background: '#1f2937',
+                  color: '#ffffff',
+                  fontSize: '14px'
+                }}
+              >
+                <option value="">
+                  {localMovies.length > 0 ? 'Select a movie from donwloadedmovies...' : `Default folder: ${DEFAULT_MOVIES_DIR}`}
+                </option>
+                {localMovies.map((m, idx) => (
+                  <option key={idx} value={m.path}>
+                    🎬 {m.name} ({m.size_mb} MB)
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handlePickMovieFile}
+                style={{
+                  padding: '10px 16px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#0284c7',
+                  color: '#ffffff',
+                  fontWeight: 'bold',
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+                title={`Browse starting at ${DEFAULT_MOVIES_DIR}`}
+              >
+                📂 Browse Movie File...
+              </button>
+            </div>
+            <input
+              type="text"
+              placeholder={DEFAULT_MOVIES_DIR}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              required
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '10px 12px',
+                borderRadius: '8px',
+                border: '1px solid #4b5563',
+                background: '#111827',
+                color: '#e5e7eb',
+                fontSize: '13px',
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+              }}
+            />
+          </div>
         ) : (
           <input 
-            type={channelType === 'full_movie' ? 'text' : 'url'} 
-            placeholder={channelType === 'full_movie' ? "Enter local movie file path (e.g. /path/to/movie.mkv) or YouTube URL" : "Enter YouTube URL"} 
+            type="url" 
+            placeholder="Enter YouTube URL" 
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             required
           />
-        )}
-
-        {channelType === 'full_movie' && localMovies.length > 0 && (
-          <div style={{ marginTop: '8px', marginBottom: '10px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-            <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#0369a1' }}>📂 Detected Movies in backend:</span>
-            {localMovies.map((m, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setUrl(m.path)}
-                style={{
-                  fontSize: '11px',
-                  padding: '4px 10px',
-                  borderRadius: '16px',
-                  border: url === m.path ? '1px solid #0284c7' : '1px solid #cbd5e1',
-                  background: url === m.path ? '#e0f2fe' : '#ffffff',
-                  color: url === m.path ? '#0369a1' : '#475569',
-                  cursor: 'pointer',
-                  fontWeight: url === m.path ? 'bold' : 'normal',
-                  boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                  transition: 'all 0.15s ease'
-                }}
-                title={m.path}
-              >
-                🎬 {m.name} ({m.size_mb} MB)
-              </button>
-            ))}
-          </div>
         )}
 
         <input 
@@ -1073,32 +1373,209 @@ function App() {
 
           {/* Channel 3: Full Movie to Recap */}
           {channelType === 'full_movie' && (
-            <div style={{ padding: '16px', border: '1px solid #0284c7', borderRadius: '8px', background: '#f0f9ff' }}>
-              <h4 style={{ margin: '0 0 10px 0', color: '#0369a1', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span>🎥 Channel 3: Full Movie to Production Recap Script</span>
+            <div style={{ padding: '16px', border: '1px solid #f59e0b', borderRadius: '8px', background: '#fffbeb' }}>
+              <h4 style={{ margin: '0 0 8px 0', color: '#b45309', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>🎥 Channel 3: Full Movie to Production Recap Script (⏸️ Disabled)</span>
               </h4>
-              <p style={{ fontSize: '12px', color: '#475569', margin: '0 0 12px 0' }}>
-                Extracts studio dialogues directly from container subtitles (.srt/.ass) without Whisper noise hallucinations, then crafts a 3-act YouTube recap script.
-                <br /><strong>⏸️ The pipeline automatically pauses at review stage</strong> so you can inspect and polish the narration before audio and video are generated.
+              <p style={{ fontSize: '12px', color: '#78350f', margin: '0 0 12px 0' }}>
+                <strong>⏸️ Temporarily disabled:</strong> Movie processing and YouTube/Facebook upload for Channel 3 (Full Movie Recap) are disabled until all issues in this mode are fixed.
               </p>
-              <div style={{ display: 'flex', gap: '10px' }}>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                <button
+                  type="button"
+                  onClick={() => handleExtractFullMovieTranscript('eng')}
+                  disabled={isExtractingTranscript || !url.trim()}
+                  className="main-btn"
+                  style={{ backgroundColor: '#0284c7', flex: 1, minWidth: '220px', fontWeight: 'bold', fontSize: '14px' }}
+                >
+                  {isExtractingTranscript ? '⏳ Extracting Transcription...' : '📄 Fetch Movie Transcription (English)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExtractFullMovieTranscript('hin')}
+                  disabled={isExtractingTranscript || !url.trim()}
+                  className="main-btn"
+                  style={{ backgroundColor: '#0369a1', flex: 1, minWidth: '220px', fontWeight: 'bold', fontSize: '14px' }}
+                >
+                  {isExtractingTranscript ? '⏳ Extracting...' : '📄 Fetch Movie Transcription (Hindi)'}
+                </button>
+              </div>
+
+              {fullMovieTranscript && (
+                <div style={{ marginBottom: '14px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#0f172a' }}>
+                      Extracted Transcription ({transcriptMeta?.totalLines || 0} lines, {fullMovieTranscript.length.toLocaleString()} chars)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyFullMovieTranscript}
+                      style={{
+                        backgroundColor: transcriptCopied ? '#16a34a' : '#0f172a',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '6px',
+                        padding: '6px 12px',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        fontSize: '12px'
+                      }}
+                    >
+                      {transcriptCopied ? '✅ Copied Transcription!' : '📋 Copy Transcription'}
+                    </button>
+                  </div>
+                  <textarea
+                    rows={14}
+                    value={fullMovieTranscript}
+                    onChange={(e) => setFullMovieTranscript(e.target.value)}
+                    style={{
+                      width: '100%',
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                      fontSize: '12px',
+                      lineHeight: '1.45',
+                      padding: '10px',
+                      borderRadius: '8px',
+                      border: '1px solid #94a3b8',
+                      backgroundColor: '#0f172a',
+                      color: '#e2e8f0',
+                      resize: 'vertical'
+                    }}
+                  />
+                </div>
+              )}
+
+              <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #cbd5e1' }}>
+                <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#0f172a', marginBottom: '6px' }}>
+                  📥 Paste External LLM JSON (<code>video_meta</code> + <code>segments</code>) to Render Video (Local Only, No Auto-Upload)
+                </div>
+                {fullMovieJsonError && (
+                  <div style={{ color: '#dc2626', fontSize: '12px', fontWeight: 'bold', marginBottom: '6px' }}>
+                    {fullMovieJsonError}
+                  </div>
+                )}
+                <textarea
+                  rows={12}
+                  value={fullMovieJsonInput}
+                  onChange={(e) => setFullMovieJsonInput(e.target.value)}
+                  placeholder={'{\n  "video_meta": { "movie_title": "...", ... },\n  "segments": [\n    { "id": 1, "spoken_text": "...", "start_time": 85.0, "end_time": 88.0, "alt_clips": [...] }\n  ]\n}'}
+                  style={{
+                    width: '100%',
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                    fontSize: '12px',
+                    lineHeight: '1.45',
+                    padding: '10px',
+                    borderRadius: '8px',
+                    border: '1px solid #94a3b8',
+                    backgroundColor: '#0f172a',
+                    color: '#e2e8f0',
+                    resize: 'vertical',
+                    marginBottom: '10px'
+                  }}
+                />
+                <div style={{ marginBottom: '12px', padding: '10px', borderRadius: '8px', border: '1px dashed #64748b', backgroundColor: '#f8fafc' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#0f172a', marginBottom: '6px' }}>
+                    ➕ Got a <code>"continue"</code> chunk? Paste Part 2 / 3 / N JSON below to bind it into the main JSON above:
+                  </div>
+                  <textarea
+                    rows={5}
+                    value={continuationJsonInput}
+                    onChange={(e) => setContinuationJsonInput(e.target.value)}
+                    placeholder={'Paste continuation JSON here, e.g. { "segments": [ ... ] }'}
+                    style={{
+                      width: '100%',
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                      fontSize: '12px',
+                      lineHeight: '1.4',
+                      padding: '8px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#0f172a',
+                      color: '#e2e8f0',
+                      resize: 'vertical',
+                      marginBottom: '8px'
+                    }}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={handleAppendContinuationJson}
+                      disabled={!continuationJsonInput.trim() || !fullMovieJsonInput.trim()}
+                      style={{
+                        backgroundColor: '#0284c7',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '6px',
+                        padding: '8px 14px',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        fontSize: '13px'
+                      }}
+                    >
+                      ➕ Append Continuation JSON
+                    </button>
+                    {continuationMessage && (
+                      <span style={{ fontSize: '12px', fontWeight: 'bold', color: continuationMessage.startsWith('✅') ? '#16a34a' : '#dc2626' }}>
+                        {continuationMessage}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', color: '#0f172a', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={hideBottomSubs}
+                      onChange={(e) => setHideBottomSubs(e.target.checked)}
+                    />
+                    🔲 Hide Source Bottom Subs (1.12x+ upward crop)
+                  </label>
+                </div>
+                {audioWarnings.length > 0 && (
+                  <div style={{ marginBottom: '10px', padding: '8px 10px', borderRadius: '6px', backgroundColor: '#fffbeb', border: '1px solid #f59e0b', color: '#92400e', fontSize: '12px' }}>
+                    <strong>⚠️ Audio Stem Preflight:</strong>
+                    <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                      {audioWarnings.map((w, idx) => <li key={idx}>{w}</li>)}
+                    </ul>
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateFullMovieFromJson('english')}
+                    disabled={isGeneratingFromJson || !fullMovieJsonInput.trim() || !url.trim() || (!!jobId && !status.includes('Completed') && !status.includes('Error') && !status.includes('Rejected'))}
+                    className="main-btn"
+                    style={{ backgroundColor: '#16a34a', flex: 1, minWidth: '240px', fontWeight: 'bold', fontSize: '14px' }}
+                  >
+                    {isGeneratingFromJson ? '⏳ Starting...' : '🎬 Generate English Recap Video from JSON'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateFullMovieFromJson('hindi')}
+                    disabled={isGeneratingFromJson || !fullMovieJsonInput.trim() || !url.trim() || (!!jobId && !status.includes('Completed') && !status.includes('Error') && !status.includes('Rejected'))}
+                    className="main-btn"
+                    style={{ backgroundColor: '#059669', flex: 1, minWidth: '240px', fontWeight: 'bold', fontSize: '14px' }}
+                  >
+                    {isGeneratingFromJson ? '⏳ Starting...' : '🎬 Generate Hindi Recap Video from JSON'}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', opacity: 0.55, marginTop: '12px' }}>
                 <button 
                   type="button" 
-                  onClick={(e) => handleSubmit(e, 'english', 'full_movie')} 
-                  disabled={!!jobId && !status.includes('Completed') && !status.includes('Error') && !status.includes('Rejected')} 
+                  disabled={true}
                   className="main-btn" 
-                  style={{ backgroundColor: '#0284c7', flex: 1, fontWeight: 'bold', fontSize: '15px' }}
+                  style={{ backgroundColor: '#64748b', flex: 1, fontWeight: 'bold', fontSize: '15px', cursor: 'not-allowed' }}
                 >
-                  Generate English Movie Recap Script
+                  Generate English Movie Recap Script (Disabled)
                 </button>
                 <button 
                   type="button" 
-                  onClick={(e) => handleSubmit(e, 'hindi', 'full_movie')} 
-                  disabled={!!jobId && !status.includes('Completed') && !status.includes('Error') && !status.includes('Rejected')} 
+                  disabled={true}
                   className="main-btn" 
-                  style={{ backgroundColor: '#0891b2', flex: 1, fontWeight: 'bold', fontSize: '15px' }}
+                  style={{ backgroundColor: '#64748b', flex: 1, fontWeight: 'bold', fontSize: '15px', cursor: 'not-allowed' }}
                 >
-                  Generate Hindi Movie Recap Script
+                  Generate Hindi Movie Recap Script (Disabled)
                 </button>
               </div>
             </div>
@@ -1175,10 +1652,10 @@ function App() {
       {waitingReview && (
         <div className="review-action-card">
           <div className="review-header">
-            <span className="review-badge">⏸️ SCRIPT READY — MANUAL REVIEW & FIXES REQUIRED</span>
-            <h2 className="review-title">Review Narration Script Before Audio & Video</h2>
+            <span className="review-badge">⏸️ SCRIPT & YOUTUBE METADATA READY — EXTERNAL LLM POLISH</span>
+            <h2 className="review-title">Copy Combined JSON, Polish in External LLM, Paste Back & Resume</h2>
             <p className="review-subtitle">
-              The AI has completed script translation. Please inspect and correct any character names, clues, or dialogue before synthesizing voiceover and rendering video.
+              Copy the JSON below (contains <code>youtube_metadata</code> + timestamped <code>segments</code>), ask your external LLM to enhance the story narration, YouTube title, description, and tags while keeping the JSON structure and timestamps intact, paste the updated JSON back here, and click Resume.
             </p>
             {scriptInfo?.scriptPath && (
               <div className="review-path-box">
@@ -1188,149 +1665,94 @@ function App() {
             )}
           </div>
 
-          <div className="review-actions-row" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn-resume-pipeline"
-              onClick={handleResume}
-              disabled={isResuming}
-              style={{ flex: 2, minWidth: '260px' }}
-            >
-              {isResuming ? '⏳ Resuming...' : '▶️ OK, Resume Pipeline (Generate Audio & Video)'}
-            </button>
-            <button
-              type="button"
-              className="btn-open-editor"
-              onClick={() => {
-                if (!showScriptEditor) handleOpenScriptEditor()
-                else setShowScriptEditor(false)
-              }}
-              style={{ flex: 1, minWidth: '180px' }}
-            >
-              {showScriptEditor ? 'Hide Script Editor' : '📝 Open Script Editor in UI'}
-            </button>
-            <button
-              type="button"
-              onClick={handleCancelJob}
-              style={{
-                backgroundColor: '#dc2626',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '12px 18px',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                fontSize: '14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-              title="Discard this job and start with a fresh or new script"
-            >
-              🗑️ Discard & Start Fresh Script
-            </button>
-          </div>
-
-          {showScriptEditor && (
-            <div className="script-editor-container">
-              <div className="editor-toolbar">
-                <input
-                  type="text"
-                  placeholder="🔍 Search words or names (e.g. Paige, Corner, Colin, shed)..."
-                  value={scriptFilter}
-                  onChange={(e) => setScriptFilter(e.target.value)}
-                  className="editor-search-input"
-                />
-                <button
-                  type="button"
-                  className="btn-save-script"
-                  onClick={handleSaveScript}
-                  disabled={isSavingScript}
-                >
-                  {isSavingScript ? 'Saving...' : '💾 Save Changes to Script'}
-                </button>
-              </div>
-
-              {scriptSaveMessage && (
-                <div className={`script-save-msg ${scriptSaveMessage.startsWith('✅') ? 'success' : 'error'}`}>
-                  {scriptSaveMessage}
-                </div>
-              )}
-
-              <div className="segments-scroll-list">
-                {scriptSegments
-                  .filter(s => {
-                    if (!scriptFilter.trim()) return true
-                    const q = scriptFilter.toLowerCase()
-                    const eng = (s.english || s.hindi || s.hi || s.text || '').toLowerCase()
-                    const orig = (s.original_text || '').toLowerCase()
-                    return eng.includes(q) || orig.includes(q) || String(s.id).includes(q)
-                  })
-                  .map((seg) => {
-                    const textField = seg.english !== undefined ? 'english' : seg.hindi !== undefined ? 'hindi' : seg.hi !== undefined ? 'hi' : 'text'
-                    return (
-                      <div key={seg.id} className="segment-card">
-                        <div className="segment-meta">
-                          <span className="segment-id">#{seg.id}</span>
-                          <span className="segment-time">[{seg.start.toFixed(1)}s - {seg.end.toFixed(1)}s]</span>
-                          {seg.original_text && (
-                            <span className="segment-original" title={seg.original_text}>
-                              Orig: {seg.original_text}
-                            </span>
-                          )}
-                        </div>
-                        <textarea
-                          className="segment-textarea"
-                          rows={2}
-                          value={seg[textField] || ''}
-                          onChange={(e) => {
-                            const val = e.target.value
-                            setScriptSegments(prev => prev.map(p => p.id === seg.id ? { ...p, [textField]: val } : p))
-                          }}
-                        />
-                        {(seg.image_prompt !== undefined || seg.use_ai_image) && (
-                          <div style={{ marginTop: '8px' }}>
-                            <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#b45309', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <span>🎨 AI Image Prompt (Cloudflare FLUX.1):</span>
-                            </div>
-                            <textarea
-                              className="segment-textarea"
-                              rows={2}
-                              style={{ border: '1px solid #fcd34d', background: '#fffbeb', fontSize: '12px' }}
-                              placeholder="Visual scene prompt for FLUX.1..."
-                              value={seg.image_prompt || ''}
-                              onChange={(e) => {
-                                const val = e.target.value
-                                setScriptSegments(prev => prev.map(p => p.id === seg.id ? { ...p, image_prompt: val, use_ai_image: true } : p))
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-              </div>
-
-              <div className="editor-bottom-bar">
-                <button
-                  type="button"
-                  className="btn-save-script"
-                  onClick={handleSaveScript}
-                  disabled={isSavingScript}
-                >
-                  {isSavingScript ? 'Saving...' : '💾 Save Changes'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-resume-pipeline"
-                  onClick={handleResume}
-                  disabled={isResuming}
-                >
-                  {isResuming ? '⏳ Resuming...' : '▶️ Looks Good! Resume Pipeline'}
-                </button>
-              </div>
+          <div className="script-editor-container" style={{ marginTop: '14px' }}>
+            <div className="editor-toolbar" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' }}>
+              <button
+                type="button"
+                className="btn-open-editor"
+                onClick={handleCopyCombinedJson}
+                disabled={!combinedJsonText}
+                style={{ minWidth: '160px' }}
+              >
+                {jsonCopied ? '✅ Copied JSON!' : '📋 Copy Combined JSON'}
+              </button>
+              <button
+                type="button"
+                className="btn-open-editor"
+                onClick={() => loadCombinedReviewJson(jobId)}
+                disabled={isLoadingJson}
+                style={{ minWidth: '150px' }}
+              >
+                {isLoadingJson ? '⏳ Loading...' : '🔄 Reload JSON'}
+              </button>
+              <button
+                type="button"
+                className="btn-save-script"
+                onClick={handleSaveScript}
+                disabled={isSavingScript || !combinedJsonText.trim()}
+              >
+                {isSavingScript ? 'Saving...' : '💾 Save Updated JSON'}
+              </button>
             </div>
-          )}
+
+            {scriptSaveMessage && (
+              <div className={`script-save-msg ${scriptSaveMessage.startsWith('✅') ? 'success' : 'error'}`}>
+                {scriptSaveMessage}
+              </div>
+            )}
+
+            <textarea
+              className="segment-textarea"
+              rows={22}
+              value={combinedJsonText}
+              onChange={(e) => setCombinedJsonText(e.target.value)}
+              placeholder={isLoadingJson ? 'Loading combined youtube_metadata + segments JSON...' : '{\n  "youtube_metadata": { ... },\n  "segments": [ ... ]\n}'}
+              style={{
+                width: '100%',
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                fontSize: '12.5px',
+                lineHeight: '1.5',
+                padding: '12px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: '#0f172a',
+                color: '#e2e8f0',
+                resize: 'vertical'
+              }}
+            />
+
+            <div className="review-actions-row" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '14px' }}>
+              <button
+                type="button"
+                className="btn-resume-pipeline"
+                onClick={handleResume}
+                disabled={isResuming || isSavingScript || !combinedJsonText.trim()}
+                style={{ flex: 2, minWidth: '260px' }}
+              >
+                {isResuming ? '⏳ Saving & Resuming...' : '▶️ Save & Resume Pipeline (Generate Audio & Video)'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelJob}
+                style={{
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '12px 18px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+                title="Discard this job and start with a fresh or new script"
+              >
+                🗑️ Discard & Start Fresh
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -108,13 +108,23 @@ class AudioSynchronizer:
             
         return v_stream
 
-    def _apply_anti_copyright_shield(self, v_stream, is_flipped: bool = True, zoom_level: float = 1.08, use_blur_canvas: bool = True):
+    def _apply_anti_copyright_shield(
+        self,
+        v_stream,
+        is_flipped: bool = True,
+        zoom_level: float = 1.08,
+        use_blur_canvas: bool = True,
+        clip_duration: float = 0.0,
+        zoom_in: bool = True,
+        hide_bottom_subs: bool = False,
+    ):
         """
         Applies a multi-layered visual transform to defeat YouTube Content ID automated fingerprinting:
         1. Blurred Dynamic Canvas: Scales canvas to 1280x720 heavily blurred, with foreground at ~82% centered.
-        2. Horizontal Flip (hflip): Inverts 2D spatial coordinates (breaks face & object detection matrices).
-        3. Color & Luminance Grading: Shifts RGB/YUV histogram curves away from studio reference profiles.
-        4. Dynamic Film Grain Noise: Scrambles spatial pixel hashes on every single frame.
+        2. Smooth Ken Burns Motion (when clip_duration > 0): Continuous 1.06x <-> 1.13x subpixel zoom without scale pops.
+           When hide_bottom_subs=True, uses 1.12x <-> 1.19x zoom and shifts crop Y upward (0.20) to push burned-in bottom subs out.
+        3. Horizontal Flip (hflip): Inverts 2D spatial coordinates.
+        4. Color & Luminance Grading + Dynamic Film Grain Noise.
         """
         if use_blur_canvas:
             split = v_stream.split()
@@ -125,24 +135,64 @@ class AudioSynchronizer:
             bg = bg.filter("scale", 1280, 720).filter("setsar", 1)
             bg = bg.filter("boxblur", 25, 5).filter("eq", brightness=-0.08, contrast=0.95)
 
-            # Foreground: cropped slightly, flipped, color graded, grain added, and scaled to ~82% (1050x590)
-            crop_ratio = round(1.0 / zoom_level, 4)
-            fg = fg.filter("crop", f"in_w*{crop_ratio}", f"in_h*{crop_ratio}", "(in_w-out_w)/2", "(in_h-out_h)/2")
+            if clip_duration > 0.0:
+                d_safe = max(0.1, float(clip_duration))
+                base_z = 1.12 if hide_bottom_subs else 1.06
+                zoom_expr = (
+                    f"{base_z:.2f}+0.07*(t/{d_safe:.3f})"
+                    if zoom_in
+                    else f"{base_z + 0.07:.2f}-0.07*(t/{d_safe:.3f})"
+                )
+                y_expr = "(ih-590)*0.20" if hide_bottom_subs else "(ih-590)/2"
+                fg = (
+                    fg.filter("fps", fps=30, round="near")
+                    .filter("settb", "AVTB")
+                    .filter("scale", 1050, 590, force_original_aspect_ratio="increase")
+                    .filter("crop", 1050, 590)
+                    .filter("scale", w=f"iw*({zoom_expr})", h=-2, eval="frame")
+                    .filter("crop", 1050, 590, "(iw-1050)/2", y_expr)
+                )
+            else:
+                crop_ratio = round(1.0 / zoom_level, 4)
+                y_expr = "(in_h-out_h)*0.20" if hide_bottom_subs else "(in_h-out_h)/2"
+                fg = fg.filter("crop", f"in_w*{crop_ratio}", f"in_h*{crop_ratio}", "(in_w-out_w)/2", y_expr)
+                fg = fg.filter("scale", 1050, 590)
+
             if is_flipped:
                 fg = fg.filter("hflip")
-            fg = fg.filter("eq", contrast=1.07, brightness=0.015, saturation=1.12)
+            fg = fg.filter("eq", contrast=1.03, brightness=0.01, saturation=1.05)
             fg = fg.filter("noise", c0s=6, allf="t+u")
-            fg = fg.filter("scale", 1050, 590).filter("setsar", 1)
+            fg = fg.filter("setsar", 1)
 
             # Center overlay
             v_stream = ffmpeg.overlay(bg, fg, x="(W-w)/2", y="(H-h)/2")
         else:
-            crop_ratio = round(1.0 / zoom_level, 4)
-            v_stream = v_stream.filter("crop", f"in_w*{crop_ratio}", f"in_h*{crop_ratio}", "(in_w-out_w)/2", "(in_h-out_h)/2")
-            v_stream = v_stream.filter("scale", 1280, 720).filter("setsar", 1)
+            if clip_duration > 0.0:
+                d_safe = max(0.1, float(clip_duration))
+                base_z = 1.12 if hide_bottom_subs else 1.06
+                zoom_expr = (
+                    f"{base_z:.2f}+0.07*(t/{d_safe:.3f})"
+                    if zoom_in
+                    else f"{base_z + 0.07:.2f}-0.07*(t/{d_safe:.3f})"
+                )
+                y_expr = "(ih-720)*0.20" if hide_bottom_subs else "(ih-720)/2"
+                v_stream = (
+                    v_stream.filter("fps", fps=30, round="near")
+                    .filter("settb", "AVTB")
+                    .filter("scale", 1280, 720, force_original_aspect_ratio="increase")
+                    .filter("crop", 1280, 720)
+                    .filter("scale", w=f"iw*({zoom_expr})", h=-2, eval="frame")
+                    .filter("crop", 1280, 720, "(iw-1280)/2", y_expr)
+                    .filter("setsar", 1)
+                )
+            else:
+                crop_ratio = round(1.0 / zoom_level, 4)
+                y_expr = "(in_h-out_h)*0.20" if hide_bottom_subs else "(in_h-out_h)/2"
+                v_stream = v_stream.filter("crop", f"in_w*{crop_ratio}", f"in_h*{crop_ratio}", "(in_w-out_w)/2", y_expr)
+                v_stream = v_stream.filter("scale", 1280, 720).filter("setsar", 1)
             if is_flipped:
                 v_stream = v_stream.filter("hflip")
-            v_stream = v_stream.filter("eq", contrast=1.07, brightness=0.015, saturation=1.12)
+            v_stream = v_stream.filter("eq", contrast=1.03, brightness=0.01, saturation=1.05)
             v_stream = v_stream.filter("noise", c0s=6, allf="t+u")
         return v_stream
 
@@ -435,7 +485,8 @@ class AudioSynchronizer:
     def _build_full_movie_video_timeline(self, timeline: list, original_video_path: str,
                                          total_audio_dur: float, job_dir: str,
                                          watermark_settings=None, text_watermark_settings=None,
-                                         watermark_path: str = None, text_watermark_path: str = None) -> str:
+                                         watermark_path: str = None, text_watermark_path: str = None,
+                                         hide_bottom_subs: bool = False) -> str:
         """
         Channel 3: Full Movie Video Timeline Builder.
         For each narrated segment:
@@ -454,28 +505,61 @@ class AudioSynchronizer:
         audio_cursor = 0.0
 
         total_video_dur = self.get_video_duration(original_video_path)
+        prev_story_act = None
+        prev_is_twist = False
 
         for i, entry in enumerate(timeline):
             seg_id = entry.get("id", i + 1)
             audio_start = entry["audio_start"]
             tts_dur = entry["tts_dur"]
-            ts_str = entry.get("movie_timestamp") or "00:00:00"
-            ts_sec = self._parse_timestamp(ts_str)
-            is_scene_change = bool(entry.get("is_scene_change", False))
-            scene_loc = entry.get("scene_location", "Scene")
+            cur_story_act = entry.get("story_act") or ""
+            is_act_shift = bool(prev_story_act and cur_story_act and cur_story_act != prev_story_act)
+            is_flashback = (entry.get("scene_type") == "flashback")
+            cur_is_twist = bool(entry.get("is_twist", False))
 
-            # Always anchor clip to the exact movie scene timestamp
-            clip_start = ts_sec if ts_sec > 0.0 else video_cursor
-            if clip_start + tts_dur > total_video_dur:
-                clip_start = max(0.0, total_video_dur - tts_dur)
+            next_entry = timeline[i + 1] if (i + 1 < len(timeline)) else None
+            next_act = (next_entry.get("story_act") or "") if next_entry else ""
+            next_is_act_shift = bool(cur_story_act and next_act and next_act != cur_story_act)
+            next_is_flashback = bool(next_entry and next_entry.get("scene_type") == "flashback")
+
+            fade_in_boundary = is_act_shift or is_flashback or prev_is_twist
+            fade_out_boundary = cur_is_twist or next_is_act_shift or next_is_flashback
+
+            prev_story_act = cur_story_act or prev_story_act
+            prev_is_twist = cur_is_twist
+
+            # Build candidate clip queue: [main_clip] + alt_clips (each capped at <= 3.5s)
+            clip_candidates = []
+            if entry.get("start_time") is not None and entry.get("end_time") is not None:
+                cs = max(0.0, float(entry["start_time"]))
+                ce = min(total_video_dur - 0.05, float(entry["end_time"]))
+                if ce - cs >= 0.25:
+                    clip_candidates.append((cs, min(ce, cs + 3.5)))
+                for ac in (entry.get("alt_clips") or []):
+                    if isinstance(ac, dict) and ac.get("start_time") is not None and ac.get("end_time") is not None:
+                        acs = max(0.0, float(ac["start_time"]))
+                        ace = min(total_video_dur - 0.05, float(ac["end_time"]))
+                        if ace - acs >= 0.25:
+                            clip_candidates.append((acs, min(ace, acs + 3.5)))
+
+            if clip_candidates:
+                clip_start = clip_candidates[0][0]
+                ts_str = f"{clip_start:.2f}s"
+                scene_loc = entry.get("scene_type", "clip")
+            else:
+                ts_str = entry.get("movie_timestamp") or "00:00:00"
+                ts_sec = self._parse_timestamp(ts_str)
+                scene_loc = entry.get("scene_location", "Scene")
+                clip_start = ts_sec if ts_sec > 0.0 else video_cursor
+                if clip_start + tts_dur > total_video_dur:
+                    clip_start = max(0.0, total_video_dur - tts_dur)
 
             # ── 1. Handle audio gap (natural pause / breath between sentences) ──
             gap_dur = audio_start - audio_cursor
             if gap_dur > 0.05:
                 gap_chunk_path = os.path.join(chunks_dir, f"chunk_{chunk_idx:04d}_gap.mp4")
-                if not os.path.exists(gap_chunk_path):
-                    # Gap leads smoothly right up to the segment's clip_start
-                    gap_start = max(0.0, clip_start - gap_dur)
+                if not (os.path.exists(gap_chunk_path) and os.path.getsize(gap_chunk_path) > 0):
+                    gap_start = max(0.0, min(total_video_dur - gap_dur - 0.05, clip_start - gap_dur))
                     seek_pt = max(0.0, gap_start - 2.0)
                     trim_off = gap_start - seek_pt
                     v = (
@@ -483,8 +567,11 @@ class AudioSynchronizer:
                         .filter("trim", start=trim_off, duration=gap_dur)
                         .filter("setpts", "PTS-STARTPTS")
                     )
-                    v = self._apply_anti_copyright_shield(v, is_flipped=True, zoom_level=1.08)
-                    v = v.filter("fps", fps=30, round="near").filter("format", "yuv420p")
+                    v = self._apply_anti_copyright_shield(
+                        v, is_flipped=True, clip_duration=gap_dur, zoom_in=(chunk_idx % 2 == 0),
+                        hide_bottom_subs=hide_bottom_subs,
+                    )
+                    v = v.filter("fps", fps=30, round="near").filter("settb", "AVTB").filter("format", "yuv420p")
                     v = self._apply_watermarks(v, watermark_settings, watermark_path)
                     v = self._apply_watermarks(v, text_watermark_settings, text_watermark_path)
                     a = ffmpeg.input("anullsrc=channel_layout=stereo:sample_rate=48000", format="lavfi", t=gap_dur).audio
@@ -497,44 +584,139 @@ class AudioSynchronizer:
                 chunk_idx += 1
                 audio_cursor += gap_dur
 
-            # ── 2. Render segment video chunk with Anti-Content-ID Protection ──
+            # ── 2. Render segment video chunk at 1.0x speed + Ken Burns + xfade ──
             seg_chunk_path = os.path.join(chunks_dir, f"chunk_{chunk_idx:04d}_seg.mp4")
-            if not os.path.exists(seg_chunk_path):
-                print(f"  [Movie Video] Segment #{seg_id}: [{ts_str}] ({scene_loc}) -> cutting {tts_dur:.2f}s from movie @ {clip_start:.1f}s")
-                seek_pt = max(0.0, clip_start - 2.0)
-                trim_off = clip_start - seek_pt
-                if tts_dur > 2.8:
-                    dur1 = round(tts_dur / 2.0, 3)
-                    sp1 = max(0.0, clip_start - 2.0)
-                    off1 = clip_start - sp1
-                    v1 = (
-                        ffmpeg.input(original_video_path, ss=sp1).video
-                        .filter("trim", start=off1, duration=dur1)
-                        .filter("setpts", "PTS-STARTPTS")
-                    )
-                    v1 = self._apply_anti_copyright_shield(v1, is_flipped=True, zoom_level=1.08)
-                    v1 = v1.filter("fps", fps=30, round="near").filter("format", "yuv420p")
+            if not (os.path.exists(seg_chunk_path) and os.path.getsize(seg_chunk_path) > 0):
+                if clip_candidates:
+                    # Keep internal transitions as smooth 0.25s dissolves; act/twist fades happen at chunk boundaries
+                    xfade_dur = 0.25
+                    xfade_type = "dissolve"
 
-                    dur2 = round(tts_dur - dur1, 3)
-                    jump_pt = min(total_video_dur - dur2, clip_start + dur1 + 1.8)
-                    sp2 = max(0.0, jump_pt - 2.0)
-                    off2 = jump_pt - sp2
-                    v2 = (
-                        ffmpeg.input(original_video_path, ss=sp2).video
-                        .filter("trim", start=off2, duration=dur2)
-                        .filter("setpts", "PTS-STARTPTS")
-                    )
-                    v2 = self._apply_anti_copyright_shield(v2, is_flipped=True, zoom_level=1.15)
-                    v2 = v2.filter("fps", fps=30, round="near").filter("format", "yuv420p")
-                    v = ffmpeg.concat(v1, v2, v=1, a=0)
+                    # Greedily select clips at 1.0x natural speed until tts_dur is filled
+                    selected: list = []  # list of (start, end)
+                    covered = 0.0
+                    for cs, ce in clip_candidates:
+                        dur_c = max(0.5, ce - cs)
+                        overlap = xfade_dur if selected else 0.0
+                        needed = tts_dur - covered + overlap
+                        if needed <= 0.05:
+                            break
+                        if dur_c >= needed:
+                            if selected and needed < 1.2:
+                                # Avoid micro-flash: extend previous clip instead
+                                prev_s, prev_e = selected[-1]
+                                extra = tts_dur - covered
+                                ext_e = min(total_video_dur - 0.05, prev_e + extra)
+                                selected[-1] = (prev_s, ext_e)
+                                covered += (ext_e - prev_e)
+                            else:
+                                selected.append((cs, min(total_video_dur - 0.05, cs + needed)))
+                                covered += needed - overlap
+                            break
+                        else:
+                            selected.append((cs, ce))
+                            covered += dur_c - overlap
+
+                    # Shortfall Guard Step 1: extend final clip up to 3.5s ceiling, then pull backup cuts if needed
+                    if selected and covered < tts_dur - 0.05:
+                        ls, le = selected[-1]
+                        max_ext = min(total_video_dur - 0.05, ls + 3.5)
+                        if max_ext > le:
+                            add_ext = min(max_ext - le, tts_dur - covered)
+                            selected[-1] = (ls, le + add_ext)
+                            covered += add_ext
+
+                    while covered < tts_dur - 0.05:
+                        last_s, last_e = selected[-1]
+                        rem = tts_dur - covered + xfade_dur
+                        if rem < 1.2 and (last_e + (tts_dur - covered)) <= total_video_dur - 0.05:
+                            selected[-1] = (last_s, last_e + (tts_dur - covered))
+                            covered = tts_dur
+                            break
+                        next_s = last_e + 2.0
+                        if next_s >= total_video_dur - 1.5:
+                            next_s = next_s % max(1.0, total_video_dur - 4.0)
+                        take = min(3.0, rem, total_video_dur - next_s - 0.05)
+                        if take < 0.5:
+                            break
+                        selected.append((next_s, next_s + take))
+                        covered += take - xfade_dur
+
+                    # Shortfall Guard Step 2: if still slightly short, apply gentle slowdown capped at 0.85x (1.176x PTS)
+                    raw_durs = [max(0.5, e - s) for s, e in selected]
+                    total_with_xfade = sum(raw_durs) - max(0, len(selected) - 1) * xfade_dur
+                    pts_stretch = 1.0
+                    if total_with_xfade < tts_dur - 0.05 and total_with_xfade > 0.1:
+                        pts_stretch = min(1.0 / 0.85, tts_dur / total_with_xfade)
+                    elif abs(tts_dur - total_with_xfade) > 0.005:
+                        ls, le = selected[-1]
+                        selected[-1] = (ls, min(total_video_dur - 0.02, max(ls + 0.5, le + (tts_dur - total_with_xfade))))
+
+                    print(f"  [Movie Video] Segment #{seg_id}: {len(selected)} clip(s) @ {1.0/pts_stretch:.2f}x ({xfade_type}) -> {tts_dur:.2f}s narration")
+
+                    sub_streams = []
+                    for k, (cs, ce) in enumerate(selected):
+                        d_k_raw = max(0.5, ce - cs)
+                        d_k = round(d_k_raw * pts_stretch, 3)
+                        sp = max(0.0, cs - 2.0)
+                        off = cs - sp
+                        sv = (
+                            ffmpeg.input(original_video_path, ss=sp).video
+                            .filter("trim", start=off, duration=d_k_raw)
+                            .filter("setpts", f"{pts_stretch:.6f}*(PTS-STARTPTS)" if pts_stretch != 1.0 else "PTS-STARTPTS")
+                        )
+                        sv = self._apply_anti_copyright_shield(
+                            sv,
+                            is_flipped=True,
+                            clip_duration=d_k,
+                            zoom_in=((chunk_idx + k) % 2 == 0),
+                            hide_bottom_subs=hide_bottom_subs,
+                        )
+                        sv = sv.filter("fps", fps=30, round="near").filter("settb", "AVTB").filter("format", "yuv420p")
+                        sub_streams.append((sv, d_k))
+
+                    if len(sub_streams) == 1:
+                        v = sub_streams[0][0]
+                    else:
+                        v, running_len = sub_streams[0]
+                        for sv, d_k in sub_streams[1:]:
+                            eff_xf = min(xfade_dur, running_len * 0.4, d_k * 0.4)
+                            offset = max(0.05, round(running_len - eff_xf, 3))
+                            v = ffmpeg.filter(
+                                [v, sv],
+                                "xfade",
+                                transition=xfade_type,
+                                duration=round(eff_xf, 3),
+                                offset=offset,
+                            )
+                            running_len = running_len + d_k - eff_xf
+
+                    # Smooth chunk boundary fades on act shifts, flashbacks, or twists
+                    if fade_in_boundary and tts_dur > 0.6:
+                        v = v.filter("fade", t="in", st=0, d=0.25)
+                    if fade_out_boundary and tts_dur > 0.6:
+                        v = v.filter("fade", t="out", st=round(tts_dur - 0.25, 3), d=0.25)
+
+                    video_cursor = selected[-1][1]
                 else:
+                    print(f"  [Movie Video] Segment #{seg_id}: [{ts_str}] ({scene_loc}) -> cutting {tts_dur:.2f}s @ 1.0x from {clip_start:.1f}s")
+                    seek_pt = max(0.0, clip_start - 2.0)
+                    trim_off = clip_start - seek_pt
                     v = (
                         ffmpeg.input(original_video_path, ss=seek_pt).video
                         .filter("trim", start=trim_off, duration=tts_dur)
                         .filter("setpts", "PTS-STARTPTS")
                     )
-                    v = self._apply_anti_copyright_shield(v, is_flipped=True, zoom_level=1.10)
-                    v = v.filter("fps", fps=30, round="near").filter("format", "yuv420p")
+                    v = self._apply_anti_copyright_shield(
+                        v, is_flipped=True, clip_duration=tts_dur, zoom_in=(chunk_idx % 2 == 0),
+                        hide_bottom_subs=hide_bottom_subs,
+                    )
+                    v = v.filter("fps", fps=30, round="near").filter("settb", "AVTB").filter("format", "yuv420p")
+                    if fade_in_boundary and tts_dur > 0.6:
+                        v = v.filter("fade", t="in", st=0, d=0.25)
+                    if fade_out_boundary and tts_dur > 0.6:
+                        v = v.filter("fade", t="out", st=round(tts_dur - 0.25, 3), d=0.25)
+                    video_cursor = clip_start + tts_dur
                 v = self._apply_watermarks(v, watermark_settings, watermark_path)
                 v = self._apply_watermarks(v, text_watermark_settings, text_watermark_path)
                 a = ffmpeg.input("anullsrc=channel_layout=stereo:sample_rate=48000", format="lavfi", t=tts_dur).audio
@@ -542,11 +724,12 @@ class AudioSynchronizer:
                                     vcodec="libx264", acodec="aac", ac=2, ar=48000,
                                     pix_fmt="yuv420p", **{"crf": "18", "preset": "fast"})
                 ffmpeg.run(out, quiet=True, overwrite_output=True)
+            else:
+                video_cursor = clip_candidates[-1][1] if clip_candidates else (clip_start + tts_dur)
 
             escaped_fn = os.path.basename(seg_chunk_path).replace("'", "'\\''")
             concat_lines.append(f"file '{escaped_fn}'")
             chunk_idx += 1
-            video_cursor = clip_start + tts_dur
             audio_cursor = audio_start + tts_dur
 
         # ── 3. Trailing duration handling ──
@@ -593,7 +776,8 @@ class AudioSynchronizer:
                               total_audio_dur: float, job_dir: str, watermark_settings=None, text_watermark_settings=None, skip_intervals=None,
                               watermark_path: str = "/Users/kedarbhokare/Desktop/code/ytstoryhindiautomation/backend/intro/watermark.png",
                               text_watermark_path: str = "/Users/kedarbhokare/Desktop/code/ytstoryhindiautomation/backend/intro/textWatermark.png",
-                              channel_type: str = "movie_recap") -> str:
+                              channel_type: str = "movie_recap",
+                              hide_bottom_subs: bool = False) -> str:
         """
         Produces a video-only MP4 retimed to exactly match the audio timeline.
 
@@ -619,7 +803,8 @@ class AudioSynchronizer:
                 watermark_settings=watermark_settings,
                 text_watermark_settings=text_watermark_settings,
                 watermark_path=watermark_path,
-                text_watermark_path=text_watermark_path
+                text_watermark_path=text_watermark_path,
+                hide_bottom_subs=hide_bottom_subs,
             )
         if channel_type == "cartoon_story":
             return self._build_cartoon_video_timeline(
@@ -675,8 +860,10 @@ class AudioSynchronizer:
             # (seg_extract_dur * pts_factor == tts_dur) -> seg_extract_dur = tts_dur / target_pts
             seg_extract_dur = tts_dur / target_pts
 
-            # Ensure we do not exceed available source video footage
-            available_footage = max(0.5, total_video_dur - seg_extract_start)
+            # Ensure we do not exceed available source video footage (wrap if narration exceeds video length)
+            if seg_extract_start >= total_video_dur - 0.5:
+                seg_extract_start = seg_extract_start % max(1.0, total_video_dur - 2.0)
+            available_footage = max(0.5, total_video_dur - seg_extract_start - 0.05)
             if seg_extract_dur > available_footage:
                 seg_extract_dur = available_footage
                 target_pts = tts_dur / seg_extract_dur
@@ -711,12 +898,14 @@ class AudioSynchronizer:
                 if gap_extract_dur < 0.05:
                     gap_extract_dur = gap_dur  # fallback
                 
-                # Clamp: don't use more original video than available
-                gap_extract_dur = min(gap_extract_dur, total_video_dur - gap_extract_start)
+                # Clamp/wrap: never seek past EOF (which causes ffmpeg to hang with -loop 1 watermarks)
+                if gap_extract_start >= total_video_dur - 0.5:
+                    gap_extract_start = gap_extract_start % max(1.0, total_video_dur - 2.0)
+                gap_extract_dur = min(gap_extract_dur, max(0.05, total_video_dur - gap_extract_start - 0.05))
                 gap_extract_dur = max(gap_extract_dur, 0.05)
 
                 chunk_path = os.path.join(chunks_dir, f"chunk_{chunk_idx:04d}_gap.mp4")
-                if not os.path.exists(chunk_path):
+                if not (os.path.exists(chunk_path) and os.path.getsize(chunk_path) > 0):
                     seek_point = max(0.0, gap_extract_start - 2.0)
                     trim_offset = gap_extract_start - seek_point
                     v = (
@@ -758,7 +947,7 @@ class AudioSynchronizer:
 
             # ── Segment chunk: retimed video OR AI image with Ken Burns ─────────
             chunk_path = os.path.join(chunks_dir, f"chunk_{chunk_idx:04d}_seg.mp4")
-            if not os.path.exists(chunk_path):
+            if not (os.path.exists(chunk_path) and os.path.getsize(chunk_path) > 0):
                 ai_img = entry.get("ai_image_path")
                 if entry.get("use_ai_image") and ai_img and os.path.exists(ai_img):
                     print(f"  [Video] 🎨 Rendering smooth Ken Burns AI visual for segment {seg_id} ({tts_dur:.2f}s)...")
@@ -916,10 +1105,88 @@ class AudioSynchronizer:
     # Main entry point
     # ─────────────────────────────────────────────────────────────────────────
 
+    def _find_audio_asset(self, folder: str, name: str) -> str:
+        """Find matching .wav/.mp3/.m4a/.ogg asset in assets/<folder>/, with ambient_soft fallback for music."""
+        if not name or name == "none":
+            return ""
+        base_dir = os.path.join("assets", folder)
+        if not os.path.isdir(base_dir):
+            return ""
+        exts = (".wav", ".mp3", ".m4a", ".ogg")
+        for ext in exts:
+            cand = os.path.join(base_dir, f"{name}{ext}")
+            if os.path.exists(cand):
+                return cand
+        if folder == "music":
+            for ext in exts:
+                fb = os.path.join(base_dir, f"ambient_soft{ext}")
+                if os.path.exists(fb):
+                    return fb
+            for fname in sorted(os.listdir(base_dir)):
+                if fname.lower().endswith(exts):
+                    return os.path.join(base_dir, fname)
+        return ""
+
+    def _mix_bgm_and_sfx(self, audio_track_path: str, timeline: list, total_audio_dur: float, job_dir: str) -> str:
+        """Optional sidechain-ducked BGM + transition SFX mixer when assets/music or assets/sfx exist."""
+        bgm_entry = next(
+            (e for e in timeline if e.get("music") and e.get("music") != "none" and self._find_audio_asset("music", e["music"])),
+            None,
+        )
+        sfx_events = []
+        for e in timeline:
+            sfx_name = e.get("sfx", "none")
+            if sfx_name and sfx_name != "none" and (e.get("is_twist") or int(e.get("intensity", 1) or 1) >= 4):
+                sfx_path = self._find_audio_asset("sfx", sfx_name)
+                if sfx_path:
+                    sfx_events.append((max(0.0, float(e["audio_start"]) - 0.15), sfx_path))
+
+        if not bgm_entry and not sfx_events:
+            return audio_track_path
+
+        mixed_out = os.path.join(job_dir, "narrator_mixed_audio.wav")
+        try:
+            import subprocess
+            inputs = ["-i", audio_track_path]
+            filter_parts = []
+            mix_labels = ["[0:a]"]
+            idx = 1
+
+            if bgm_entry:
+                bgm_path = self._find_audio_asset("music", bgm_entry["music"])
+                vol = max(0.10, min(0.30, float(bgm_entry.get("music_volume", 0.20) or 0.20)))
+                inputs += ["-stream_loop", "-1", "-t", f"{total_audio_dur:.2f}", "-i", bgm_path]
+                filter_parts.append(
+                    f"[{idx}:a]volume={vol:.2f}[bgm];"
+                    f"[bgm][0:a]sidechaincompress=threshold=0.02:ratio=6:attack=50:release=300[ducked]"
+                )
+                mix_labels.append("[ducked]")
+                idx += 1
+
+            for ts, spath in sfx_events[:30]:
+                delay_ms = int(round(ts * 1000))
+                inputs += ["-i", spath]
+                filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume=0.45[sfx{idx}]")
+                mix_labels.append(f"[sfx{idx}]")
+                idx += 1
+
+            filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0[aout]")
+            cmd = [
+                "ffmpeg", "-y", *inputs,
+                "-filter_complex", ";".join(filter_parts),
+                "-map", "[aout]", "-ac", "2", "-ar", "48000", mixed_out,
+            ]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print(f"  [Audio Mix] 🎵 Mixed sidechain-ducked BGM + {len(sfx_events)} SFX cue(s) -> {mixed_out}")
+            return mixed_out
+        except Exception as err:
+            print(f"  [Audio Mix] ⚠️ Skipping BGM/SFX mix ({err}); using dry narrator WAV.")
+            return audio_track_path
+
     def build_timeline(self, segments: list, original_video_path: str,
                        output_path: str, job_dir: str = "temp", watermark_settings=None, text_watermark_settings=None, skip_intervals=None,
                        channel_type: str = "movie_recap", intro_path: str = None, watermark_path: str = None, text_watermark_path: str = None,
-                       burn_subtitles: bool = True):
+                       burn_subtitles: bool = True, hide_bottom_subs: bool = False):
         """
         Produces the final video:
           0. Compute audio timeline  → where each sentence starts/ends in output
@@ -965,6 +1232,7 @@ class AudioSynchronizer:
         # ── Step A: Lossless audio WAV ────────────────────────────────────
         print(f"\n[Sync] Step A: Building unified narrator WAV ({total_audio_dur:.1f}s)...")
         audio_track_path = self._build_audio_track(timeline, total_audio_dur, job_dir)
+        audio_track_path = self._mix_bgm_and_sfx(audio_track_path, timeline, total_audio_dur, job_dir)
 
         # ── Step B: Video timeline ────────────────────────────────────────
         print("\n[Sync] Step B: Building retimed video timeline...")
@@ -972,7 +1240,7 @@ class AudioSynchronizer:
             timeline, original_video_path, total_audio_dur, job_dir,
             watermark_settings, text_watermark_settings, skip_intervals,
             watermark_path=active_wm, text_watermark_path=active_twm,
-            channel_type=channel_type
+            channel_type=channel_type, hide_bottom_subs=hide_bottom_subs,
         )
 
         # ── Step C: Mux video + clean audio ──────────────────────────────
@@ -983,8 +1251,8 @@ class AudioSynchronizer:
                 video_in = ffmpeg.input(video_only_path).video
                 audio_in = (
                     ffmpeg.input(audio_track_path).audio
-                    # Loudnorm: normalize volume across the entire track in one pass
-                    .filter("loudnorm", I="-16", TP="-1.5", LRA="11")
+                    # Loudnorm: normalize volume to YouTube -14 LUFS standard
+                    .filter("loudnorm", I="-14", TP="-1.5", LRA="11")
                 )
                 out = ffmpeg.output(
                     video_in, audio_in,

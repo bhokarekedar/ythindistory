@@ -81,6 +81,7 @@ class VideoRequest(BaseModel):
     skip_intervals: Optional[List[TimeRange]] = None
     webhook_url: Optional[str] = None
     burn_subtitles: bool = True
+    hide_bottom_subs: bool = False
     pause_for_review: bool = True
     force_regenerate_script: bool = False
 
@@ -265,6 +266,12 @@ def process_pipeline(job_id: str, request: VideoRequest):
     
     key_manager = ApiKeyManager()
     groq_api_key = key_manager.get_next_key()
+
+    try:
+        with open("config.yaml", "r") as f:
+            config = yaml.safe_load(f) or {}
+    except Exception:
+        config = {}
     
     is_local_file = os.path.exists(url) and os.path.isfile(url)
     
@@ -319,7 +326,7 @@ def process_pipeline(job_id: str, request: VideoRequest):
         allow_youtube = publishing_cfg.get("enable_youtube_webhook", False)
         allow_facebook = publishing_cfg.get("enable_facebook_upload", False)
 
-        if channel_type in ["full_movie", "cartoon_story"] or not allow_youtube:
+        if channel_type in ["cartoon_story"] or not allow_youtube:
             print(f"  [Publishing] 🛑 Auto-upload to YouTube & Facebook is PAUSED ({channel_type} mode).")
             print(f"  [Publishing] 📁 Preserving output video permanently at: {final_output}")
             return
@@ -643,12 +650,35 @@ def process_pipeline(job_id: str, request: VideoRequest):
         except Exception as e:
             print(f"  [Resume] Warning writing job_state.json: {e}")
 
+        # Generate initial YouTube metadata before pausing for manual review
+        # so the user can copy & polish both youtube_metadata + segments together.
+        if not os.path.exists(metadata_output):
+            try:
+                job_status[job_id] = "Generating initial YouTube metadata..."
+                print(f"\n[JOB {job_id}] Step 4B: Generating initial YouTube metadata before review...")
+                metadata_generator = MetadataGenerator(api_key=groq_api_key)
+                metadata_generator.generate(script_path, metadata_output, target_lang=target_lang)
+                print(f"[JOB {job_id}] Initial YouTube metadata saved to: {metadata_output}")
+            except Exception as meta_err:
+                print(f"  [Metadata] Warning generating pre-review metadata: {meta_err}")
+                fallback_meta = {
+                    "movie_title": "",
+                    "title": f"Video {video_id} | {channel_type.replace('_', ' ').title()}",
+                    "description": "",
+                    "keywords": ["story", "recap", "explanation"],
+                    "hashtags": ["#MovieRecap", "#Story"]
+                }
+                os.makedirs(os.path.dirname(metadata_output), exist_ok=True)
+                with open(metadata_output, "w", encoding="utf-8") as mf:
+                    json.dump(fallback_meta, mf, indent=4, ensure_ascii=False)
+
         # Pause for manual script review and verification (default True for both movie_recap and thriller_story)
         if getattr(request, "pause_for_review", True):
             job_status[job_id] = "waiting_review"
-            print(f"\n[JOB {job_id}] ⏸️ SCRIPT GENERATED! Pipeline paused for manual review & fixes.")
+            print(f"\n[JOB {job_id}] ⏸️ SCRIPT & METADATA GENERATED! Pipeline paused for manual review & fixes.")
             print(f"  [Review] Script path: {script_path}")
-            print(f"  [Review] Inspect/edit the script on the UI or in your editor, then click 'Resume' to generate audio and video.\n")
+            print(f"  [Review] Metadata path: {metadata_output}")
+            print(f"  [Review] Copy/edit combined JSON in the UI, save, then click 'Resume' to generate audio and video.\n")
             return
 
         # Otherwise continue immediately
@@ -736,7 +766,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
         cur_audio_cursor = 0.0
 
         for i, seg in enumerate(segments):
-            text = seg.get(target_lang, "").strip()
+            text = (seg.get("spoken_text") or seg.get(target_lang) or seg.get("text") or "").strip()
             if not text or text.lower() in ["translation/rewrite failed", "error", "failed", "[skip_promo]", "skip_promo"]:
                 print(f"  [TTS] Skipping segment {seg['id']} (Empty text or promo placeholder: '{text}')")
                 continue
@@ -773,7 +803,16 @@ def execute_resume_pipeline(job_id: str, state: dict):
             seg["start"] = round(cur_audio_cursor, 2)
             seg["end"] = round(cur_audio_cursor + real_dur, 2)
             seg["duration"] = real_dur
-            cur_audio_cursor = seg["end"]
+
+            # Dynamic breath pauses for full_movie so narrator breathes & BGM swells
+            breath_pause = 0.0
+            if channel_type == "full_movie":
+                next_seg = segments[i + 1] if (i + 1 < len(segments)) else None
+                cur_act = seg.get("story_act") or ""
+                next_act = (next_seg.get("story_act") or "") if next_seg else ""
+                is_act_shift = bool(cur_act and next_act and next_act != cur_act)
+                breath_pause = 0.65 if (seg.get("is_twist") or is_act_shift) else 0.25
+            cur_audio_cursor = round(seg["end"] + breath_pause, 2)
 
             aligned_audio_segments.append({
                 "id": seg["id"],
@@ -781,6 +820,17 @@ def execute_resume_pipeline(job_id: str, state: dict):
                 "end": seg["end"],
                 "text": text,
                 "audio_path": audio_path,
+                "start_time": seg.get("start_time"),
+                "end_time": seg.get("end_time"),
+                "alt_clips": seg.get("alt_clips"),
+                "scene_type": seg.get("scene_type", ""),
+                "original_audio": seg.get("original_audio", "mute"),
+                "story_act": seg.get("story_act", ""),
+                "music": seg.get("music", "none"),
+                "music_volume": seg.get("music_volume", 0.18),
+                "sfx": seg.get("sfx", "none"),
+                "is_twist": seg.get("is_twist", False),
+                "intensity": seg.get("intensity", 1),
                 "movie_timestamp": seg.get("movie_timestamp"),
                 "is_scene_change": seg.get("is_scene_change", False),
                 "scene_location": seg.get("scene_location", ""),
@@ -822,7 +872,8 @@ def execute_resume_pipeline(job_id: str, state: dict):
             text_watermark_settings=request.textWatermark,
             skip_intervals=request.skip_intervals,
             channel_type=channel_type,
-            burn_subtitles=getattr(request, 'burn_subtitles', True)
+            burn_subtitles=getattr(request, 'burn_subtitles', True),
+            hide_bottom_subs=getattr(request, 'hide_bottom_subs', False),
         )
 
         for sub_ext in ["srt", "ass"]:
@@ -830,10 +881,13 @@ def execute_resume_pipeline(job_id: str, state: dict):
             if os.path.exists(sub_f):
                 shutil.copy2(sub_f, os.path.join(output_folder, f"{video_id}.{sub_ext}"))
 
-        job_status[job_id] = "Generating SEO Metadata..."
-        print(f"\n[JOB {job_id}] Step 7: Generating SEO Metadata...")
-        metadata_generator = MetadataGenerator(api_key=groq_api_key)
-        metadata_generator.generate(script_path, metadata_output, target_lang=target_lang)
+        if not os.path.exists(metadata_output):
+            job_status[job_id] = "Generating SEO Metadata..."
+            print(f"\n[JOB {job_id}] Step 7: Generating SEO Metadata...")
+            metadata_generator = MetadataGenerator(api_key=groq_api_key)
+            metadata_generator.generate(script_path, metadata_output, target_lang=target_lang)
+        else:
+            print(f"\n[JOB {job_id}] Step 7: Using existing/reviewed SEO Metadata at {metadata_output}")
 
         job_status[job_id] = f"Completed: {final_output}"
         print(f"\n[JOB {job_id}] ✅ DONE! Final video and metadata saved to {output_folder}")
@@ -843,7 +897,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
         allow_youtube = publishing_cfg.get("enable_youtube_webhook", False)
         allow_facebook = publishing_cfg.get("enable_facebook_upload", False)
 
-        if channel_type in ["full_movie", "cartoon_story"] or not allow_youtube:
+        if channel_type in ["cartoon_story"] or not allow_youtube:
             print(f"  [Publishing] 🛑 Auto-upload to YouTube & Facebook is PAUSED ({channel_type} mode).")
             print(f"  [Publishing] 📁 Preserving output video permanently at: {final_output}")
         elif request.webhook_url and allow_youtube:
@@ -955,7 +1009,8 @@ def execute_final_video_render(job_id: str, state: dict):
             text_watermark_settings=request.textWatermark,
             skip_intervals=request.skip_intervals,
             channel_type=channel_type,
-            burn_subtitles=getattr(request, 'burn_subtitles', True)
+            burn_subtitles=getattr(request, 'burn_subtitles', True),
+            hide_bottom_subs=getattr(request, 'hide_bottom_subs', False),
         )
 
         for sub_ext in ["srt", "ass"]:
@@ -963,9 +1018,12 @@ def execute_final_video_render(job_id: str, state: dict):
             if os.path.exists(sub_f):
                 shutil.copy2(sub_f, os.path.join(output_folder, f"{video_id}.{sub_ext}"))
 
-        job_status[job_id] = "Generating SEO Metadata..."
-        metadata_generator = MetadataGenerator(api_key=groq_api_key)
-        metadata_generator.generate(script_path, metadata_output, target_lang=target_lang)
+        if not os.path.exists(metadata_output):
+            job_status[job_id] = "Generating SEO Metadata..."
+            metadata_generator = MetadataGenerator(api_key=groq_api_key)
+            metadata_generator.generate(script_path, metadata_output, target_lang=target_lang)
+        else:
+            print(f"\n[JOB {job_id}] Using existing/reviewed SEO Metadata at {metadata_output}")
 
         job_status[job_id] = f"Completed: {final_output}"
         print(f"\n[JOB {job_id}] ✅ DONE! Final video and metadata saved to {output_folder}")
@@ -1214,17 +1272,46 @@ def get_script_endpoint(job_id: str):
 
     with open(p_job["script_path"], "r", encoding="utf-8") as f:
         segments = json.load(f)
+
+    metadata_path = p_job.get("metadata_output", "")
+    youtube_metadata = {}
+    if metadata_path and os.path.exists(metadata_path):
+        try:
+            with open(metadata_path, "r", encoding="utf-8") as mf:
+                youtube_metadata = json.load(mf)
+        except Exception:
+            youtube_metadata = {}
+    elif metadata_path:
+        try:
+            groq_api_key = p_job.get("groq_api_key") or os.getenv("GROQ_API_KEY", "")
+            target_lang = p_job.get("target_lang", "english")
+            metadata_generator = MetadataGenerator(api_key=groq_api_key)
+            metadata_generator.generate(p_job["script_path"], metadata_path, target_lang=target_lang)
+            with open(metadata_path, "r", encoding="utf-8") as mf:
+                youtube_metadata = json.load(mf)
+        except Exception:
+            youtube_metadata = {
+                "movie_title": "",
+                "title": "",
+                "description": "",
+                "keywords": [],
+                "hashtags": []
+            }
+
     return {
         "job_id": job_id,
         "video_id": p_job.get("video_id"),
         "script_path": p_job.get("script_path"),
+        "metadata_path": metadata_path,
         "target_lang": p_job.get("target_lang", "english"),
         "total_segments": len(segments),
+        "youtube_metadata": youtube_metadata,
         "segments": segments
     }
 
 class ScriptUpdateRequest(BaseModel):
     segments: List[dict]
+    youtube_metadata: Optional[dict] = None
 
 @app.post("/api/script/{job_id}")
 def update_script_endpoint(job_id: str, payload: ScriptUpdateRequest):
@@ -1234,8 +1321,17 @@ def update_script_endpoint(job_id: str, payload: ScriptUpdateRequest):
 
     with open(p_job["script_path"], "w", encoding="utf-8") as f:
         json.dump(payload.segments, f, indent=4, ensure_ascii=False)
-    
-    return {"status": "success", "message": f"Saved {len(payload.segments)} segments to script."}
+
+    metadata_path = p_job.get("metadata_output")
+    if payload.youtube_metadata is not None and metadata_path:
+        os.makedirs(os.path.dirname(metadata_path), exist_ok=True)
+        with open(metadata_path, "w", encoding="utf-8") as mf:
+            json.dump(payload.youtube_metadata, mf, indent=4, ensure_ascii=False)
+
+    return {
+        "status": "success",
+        "message": f"Saved {len(payload.segments)} segments and YouTube metadata."
+    }
 
 @app.get("/api/training-datasets")
 def list_training_datasets():
@@ -1288,6 +1384,197 @@ def list_local_movies():
                         except Exception:
                             pass
     return {"movies": movies, "total": len(movies)}
+
+@app.get("/api/full-movie/pick-file")
+def pick_full_movie_file():
+    """Opens native macOS file picker defaulted to backend/donwloadedmovies."""
+    import subprocess
+    default_dir = "/Users/kedarbhokare/Desktop/code/ytstoryhindiautomation/backend/donwloadedmovies"
+    if not os.path.exists(default_dir):
+        default_dir = os.path.abspath("donwloadedmovies")
+    if not os.path.exists(default_dir):
+        default_dir = os.path.abspath(".")
+
+    script = (
+        f'POSIX path of (choose file with prompt "Select Movie File" '
+        f'default location (POSIX file "{default_dir}"))'
+    )
+    try:
+        res = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if res.returncode != 0:
+            return {"status": "cancelled", "path": ""}
+        chosen = (res.stdout or "").strip()
+        return {"status": "selected", "path": chosen}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"File picker error: {str(e)}")
+
+class ExtractTranscriptRequest(BaseModel):
+    url: str
+    preferred_lang: str = "eng"
+
+@app.post("/api/full-movie/extract-transcript")
+def extract_full_movie_transcript(req: ExtractTranscriptRequest):
+    """Extracts embedded subtitle transcription from a local movie file for copy-pasting."""
+    movie_path = (req.url or "").strip()
+    if not movie_path or not (os.path.exists(movie_path) and os.path.isfile(movie_path)):
+        raise HTTPException(status_code=400, detail=f"Local movie file not found: {movie_path}")
+
+    from core.movie_recap_engine import MovieRecapEngine
+    video_id = os.path.splitext(os.path.basename(movie_path))[0]
+    job_dir = os.path.join("temp", video_id)
+    os.makedirs(job_dir, exist_ok=True)
+
+    recap_engine = MovieRecapEngine()
+    try:
+        transcript_path = recap_engine.extract_subtitles_to_json(
+            movie_path, job_dir, preferred_lang=req.preferred_lang
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to extract transcription: {str(e)}")
+
+    with open(transcript_path, "r", encoding="utf-8") as f:
+        entries = json.load(f)
+
+    def _fmt_ts(sec: float) -> str:
+        total = max(0, int(round(sec)))
+        h = total // 3600
+        m = (total % 3600) // 60
+        s = total % 60
+        return f"{h:02d}:{m:02d}:{s:02d}"
+
+    lines = []
+    for item in entries:
+        text = (item.get("text") or "").strip().replace("\n", " ")
+        if not text:
+            continue
+        start = float(item.get("start", 0.0))
+        end = float(item.get("end", start))
+        lines.append(f"[{_fmt_ts(start)} - {_fmt_ts(end)}] {text}")
+
+    return {
+        "status": "success",
+        "video_id": video_id,
+        "transcript_path": os.path.abspath(transcript_path),
+        "total_lines": len(lines),
+        "transcript_text": "\n".join(lines),
+    }
+
+class FullMovieJsonRequest(BaseModel):
+    url: str
+    target_language: str = "english"
+    script_json: dict
+    webhook_url: Optional[str] = None
+    watermark: Optional[WatermarkSettings] = None
+    textWatermark: Optional[WatermarkSettings] = None
+    burn_subtitles: bool = True
+    hide_bottom_subs: bool = False
+
+@app.post("/api/full-movie/generate-from-json")
+def generate_full_movie_from_json(req: FullMovieJsonRequest, background_tasks: BackgroundTasks):
+    """Runs Channel 3 TTS + copyright-safe clip cutting directly from pasted external LLM JSON."""
+    import uuid
+    movie_path = (req.url or "").strip()
+    if not movie_path or not (os.path.exists(movie_path) and os.path.isfile(movie_path)):
+        raise HTTPException(status_code=400, detail=f"Local movie file not found: {movie_path}")
+
+    segments = req.script_json.get("segments") if isinstance(req.script_json, dict) else None
+    if not isinstance(segments, list) or len(segments) == 0:
+        raise HTTPException(status_code=400, detail="script_json.segments must be a non-empty list")
+
+    job_id = str(uuid.uuid4())[:8]
+    video_id = os.path.splitext(os.path.basename(movie_path))[0]
+    target_lang = (req.target_language or "english").lower()
+    job_dir = os.path.join("temp", video_id)
+    os.makedirs(job_dir, exist_ok=True)
+    os.makedirs(os.path.join(job_dir, "segments"), exist_ok=True)
+
+    output_folder = os.path.join("output", video_id)
+    os.makedirs(output_folder, exist_ok=True)
+    final_output = os.path.join(output_folder, f"{video_id}_final.mp4")
+    metadata_output = os.path.join(output_folder, f"{video_id}_metadata.json")
+    script_path = os.path.join(job_dir, f"{video_id}_audio_{target_lang}_transcript.json")
+
+    with open(script_path, "w", encoding="utf-8") as sf:
+        json.dump(segments, sf, indent=4, ensure_ascii=False)
+
+    video_meta = req.script_json.get("video_meta") or {}
+    title_opts = video_meta.get("video_title_options") or []
+    movie_title = video_meta.get("movie_title", "")
+    genre = video_meta.get("genre", "")
+    hook_line = video_meta.get("hook_line", "")
+    meta_payload = {
+        "movie_title": movie_title,
+        "title": title_opts[0] if title_opts else (f"{movie_title} Recap" if movie_title else f"Movie Recap - {video_id}"),
+        "description": f"{hook_line}\n\n🎬 Movie: {movie_title}\n🎭 Genre: {genre}".strip(),
+        "keywords": [k for k in [movie_title, f"{movie_title} recap", genre, "movie recap", "movie explained"] if k],
+        "video_meta": video_meta,
+    }
+    with open(metadata_output, "w", encoding="utf-8") as mf:
+        json.dump(meta_payload, mf, indent=4, ensure_ascii=False)
+
+    key_manager = ApiKeyManager()
+    groq_api_key = key_manager.get_next_key()
+    video_req = VideoRequest(
+        url=movie_path,
+        target_language=target_lang,
+        channel_type="full_movie",
+        webhook_url=req.webhook_url,
+        watermark=req.watermark,
+        textWatermark=req.textWatermark,
+        burn_subtitles=req.burn_subtitles,
+        hide_bottom_subs=req.hide_bottom_subs,
+        pause_for_review=False,
+    )
+    req_dict = video_req.model_dump() if hasattr(video_req, "model_dump") else video_req.dict()
+    state = {
+        "job_id": job_id,
+        "video_id": video_id,
+        "channel_type": "full_movie",
+        "target_lang": target_lang,
+        "script_path": os.path.abspath(script_path),
+        "job_dir": os.path.abspath(job_dir),
+        "video_path": os.path.abspath(movie_path),
+        "final_output": os.path.abspath(final_output),
+        "metadata_output": os.path.abspath(metadata_output),
+        "output_folder": os.path.abspath(output_folder),
+        "url": movie_path,
+        "groq_api_key": groq_api_key,
+        "request": req_dict,
+    }
+    pending_jobs[job_id] = state
+    with open(os.path.join(job_dir, "job_state.json"), "w", encoding="utf-8") as jsf:
+        json.dump(state, jsf, indent=2)
+
+    # Preflight check for music & sfx stems referenced in segments
+    audio_warnings = []
+    exts = (".wav", ".mp3", ".m4a", ".ogg")
+    music_dir = os.path.join("assets", "music")
+    sfx_dir = os.path.join("assets", "sfx")
+    referenced_music = sorted({s.get("music") for s in segments if s.get("music") and s.get("music") != "none"})
+    referenced_sfx = sorted({s.get("sfx") for s in segments if s.get("sfx") and s.get("sfx") != "none"})
+    missing_music = [
+        m for m in referenced_music
+        if not (os.path.isdir(music_dir) and any(os.path.exists(os.path.join(music_dir, f"{m}{e}")) for e in exts))
+    ]
+    missing_sfx = [
+        x for x in referenced_sfx
+        if not (os.path.isdir(sfx_dir) and any(os.path.exists(os.path.join(sfx_dir, f"{x}{e}")) for e in exts))
+    ]
+    if missing_music:
+        audio_warnings.append(f"Missing music stems in backend/assets/music/ (will use fallback if available): {', '.join(missing_music)}")
+    if missing_sfx:
+        audio_warnings.append(f"Missing SFX stems in backend/assets/sfx/: {', '.join(missing_sfx)}")
+    for aw in audio_warnings:
+        print(f"  [Preflight Warning] {aw}")
+
+    job_status[job_id] = "Generating audio & cutting clips from pasted JSON..."
+    background_tasks.add_task(execute_resume_pipeline, job_id, state)
+    return {"status": "started", "job_id": job_id, "audio_warnings": audio_warnings}
 
 def apply_watermarks_to_ffmpeg(stream, watermark_path, settings: WatermarkSettings, main_w="main_w", main_h="main_h"):
     """Helper to apply the watermark to an ffmpeg video stream at multiple corners."""
