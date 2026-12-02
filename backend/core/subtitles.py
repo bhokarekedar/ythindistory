@@ -152,16 +152,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 srt_entries.append(f"{srt_idx}\n{start_srt} --> {end_srt}\n{wrapped_srt}\n")
                 srt_idx += 1
             else:
-                # Case 2: 4+ lines -> Paginate across duration into 2 timed cues so screen is never crowded
+                # Case 2: 4+ lines -> Paginate across duration into 2 timed cues weighted by speaking length + punctuation pauses
                 mid_idx = (len(lines) + 1) // 2
                 page1_lines = lines[:mid_idx]
                 page2_lines = lines[mid_idx:]
 
-                p1_words = max(1, sum(len(l.split()) for l in page1_lines))
-                total_words = max(1, sum(len(l.split()) for l in lines))
+                def _speak_weight(line_list):
+                    txt = " ".join(line_list)
+                    chars = len(re.sub(r"\s+", "", txt))
+                    major_pauses = len(re.findall(r"[.!?]", txt))
+                    minor_pauses = len(re.findall(r"[,;:]", txt))
+                    return max(1.0, chars + major_pauses * 8.0 + minor_pauses * 3.5)
 
-                # Divide time proportionally to word count
-                split_sec = start_sec + (duration * (p1_words / total_words))
+                w1 = _speak_weight(page1_lines)
+                w2 = _speak_weight(page2_lines)
+                split_sec = start_sec + (duration * (w1 / (w1 + w2)))
                 if duration >= 2.4:
                     split_sec = max(start_sec + 1.0, min(end_sec - 1.0, split_sec))
 

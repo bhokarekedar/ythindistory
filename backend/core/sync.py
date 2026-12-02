@@ -1178,11 +1178,12 @@ class AudioSynchronizer:
 
             if bgm_entry:
                 bgm_path = self._find_audio_asset("music", bgm_entry["music"])
-                vol = max(0.10, min(0.30, float(bgm_entry.get("music_volume", 0.20) or 0.20)))
+                raw_vol = float(bgm_entry.get("music_volume", 0.15) or 0.15)
+                vol = max(0.03, min(0.08, raw_vol * 0.35))
                 inputs += ["-stream_loop", "-1", "-t", f"{total_audio_dur:.2f}", "-i", bgm_path]
                 filter_parts.append(
-                    f"[{idx}:a]volume={vol:.2f}[bgm];"
-                    f"[bgm][0:a]sidechaincompress=threshold=0.02:ratio=6:attack=50:release=300[ducked]"
+                    f"[{idx}:a]volume={vol:.3f}[bgm];"
+                    f"[bgm][0:a]sidechaincompress=threshold=0.015:ratio=10:attack=25:release=350[ducked]"
                 )
                 mix_labels.append("[ducked]")
                 idx += 1
@@ -1190,7 +1191,7 @@ class AudioSynchronizer:
             for ts, spath in sfx_events[:30]:
                 delay_ms = int(round(ts * 1000))
                 inputs += ["-i", spath]
-                filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume=0.45[sfx{idx}]")
+                filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume=0.30[sfx{idx}]")
                 mix_labels.append(f"[sfx{idx}]")
                 idx += 1
 
@@ -1383,9 +1384,14 @@ class AudioSynchronizer:
                     .filter("setsar", 1)
                     .filter("fps", fps=30, round="near")
                     .filter("format", "yuv420p")
+                    .filter("setpts", "PTS-STARTPTS")
                     .filter("ass", safe_ass_path)
                 )
-                main_a = main_in.audio
+                main_a = (
+                    main_in.audio
+                    .filter("aresample", TARGET_RATE)
+                    .filter("asetpts", "PTS-STARTPTS")
+                )
                 out = ffmpeg.output(
                     main_v, main_a, output_path,
                     vcodec="libx264", acodec="aac",

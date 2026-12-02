@@ -255,9 +255,24 @@ def cleanup_job_temp(video_id: str):
     except Exception as e:
         print(f"  [Cleanup] Warning while clearing temp files: {e}")
 
-def schedule_delayed_output_cleanup(video_id: str, delay_seconds: int = 180):
-    """Preserves output video permanently so n8n / YouTube uploads are never interrupted."""
-    pass
+def schedule_delayed_output_cleanup(video_id: str, delay_seconds: int = 600):
+    """Immediately cleans temp/<video_id> and removes output/<video_id> after delay_seconds so n8n upload finishes."""
+    import threading
+
+    temp_dir = os.path.join("temp", video_id)
+    if os.path.isdir(temp_dir):
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        print(f"  [Cleanup] 🗑️ Removed temp build folder: {temp_dir}")
+
+    def _cleanup_output():
+        out_dir = os.path.join("output", video_id)
+        if os.path.isdir(out_dir):
+            shutil.rmtree(out_dir, ignore_errors=True)
+            print(f"  [Cleanup] 🗑️ Removed uploaded output folder after {delay_seconds}s: {out_dir}")
+
+    timer = threading.Timer(delay_seconds, _cleanup_output)
+    timer.daemon = True
+    timer.start()
 
 def process_pipeline(job_id: str, request: VideoRequest):
     url = request.url
@@ -923,7 +938,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
                 "tags": meta.get("keywords", [])
             }
             send_webhook_with_n8n_autostart(effective_webhook_url, payload)
-            schedule_delayed_output_cleanup(video_id, delay_seconds=180)
+            schedule_delayed_output_cleanup(video_id, delay_seconds=600)
 
         if allow_facebook and os.getenv("FB_PAGE_ACCESS_TOKEN") and os.getenv("FB_PAGE_ID") and channel_type not in ["full_movie", "cartoon_story"]:
             try:
@@ -1495,6 +1510,25 @@ def generate_full_movie_from_json(req: FullMovieJsonRequest, background_tasks: B
     target_lang = (req.target_language or "english").lower()
     job_dir = os.path.join("temp", video_id)
     os.makedirs(job_dir, exist_ok=True)
+    # Clear stale TTS/audio/render caches so a new pasted JSON never reuses old segment WAVs
+    for stale_dir in ("segments", "resampled_wavs"):
+        sd_path = os.path.join(job_dir, stale_dir)
+        if os.path.isdir(sd_path):
+            shutil.rmtree(sd_path, ignore_errors=True)
+    for stale_file in (
+        "narrator_audio_track.wav",
+        "narrator_mixed_audio.wav",
+        "video_only.mp4",
+        "mixed_temp.mp4",
+        "subtitles.ass",
+        "subtitles.srt",
+    ):
+        sf_path = os.path.join(job_dir, stale_file)
+        if os.path.exists(sf_path):
+            try:
+                os.remove(sf_path)
+            except OSError:
+                pass
     os.makedirs(os.path.join(job_dir, "segments"), exist_ok=True)
 
     output_folder = os.path.join("output", video_id)
