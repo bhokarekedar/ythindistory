@@ -1,0 +1,69 @@
+{
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "timing": {
+    "default_repeat": 1,
+    "repeat_speed_factors": [1.0],
+    "narration_gap_seconds": 0.2,
+    "section_gap_seconds": 0.3,
+    "section_title_duration": 1.0,
+    "shadow": {
+      "pause_formula": "tight",
+      "pause_factor": 1.15,
+      "buffer_seconds": 0.4,
+      "min_pause_seconds": 1.8,
+      "max_pause_seconds": 5.5,
+      "buffer_short_range": [1.0, 1.5],
+      "buffer_long_range": [1.5, 2.2]
+    },
+    "free_answer": {
+      "pause_factor": 1.2,
+      "free_answer_pause_seconds": 5.0,
+      "min_pause_seconds": 3.0,
+      "max_pause_seconds": 6.0
+    },
+    "countdown_timer": {
+      "enabled": true,
+      "show_seconds": true,
+      "end_pause_sound": true,
+      "end_pause_volume": 0.5,
+      "bar_color_start": [74, 222, 128],
+      "bar_color_end_20pct": [253, 224, 71]
+    }
+  },
+  "voices": {
+    "teacher": {
+      "voice_id": "af_bella",
+      "speed": 0.8,
+      "lang_code": "a",
+      "name": "Teacher"
+    },
+    "speaker_a": {
+      "voice_id": "af_heart",
+      "speed": 0.8,
+      "lang_code": "a",
+      "name": "Emma"
+    },
+    "speaker_b": {
+      "voice_id": "am_michael",
+      "speed": 0.8,
+      "lang_code": "a",
+      "name": "Alex"
+    }
+  },
+  "pronunciation": {
+    "Wi-Fi": "why fye",
+    "SIM": "sim"
+  },
+  "reels": {
+    "max_duration_seconds": 60.0,
+    "hook_color": [255, 235, 100],
+    "channel_name": "Shadow English Daily",
+    "logo_path": "assets/images/logo.png",
+    "cta_y": 1440
+  }
+}
+

@@ -897,36 +897,34 @@ class TestPhase10ProductionReadiness(unittest.TestCase):
 
 
 class TestShortsOnlyAndVoiceSettings(unittest.TestCase):
-    def test_shorts_only_generation(self):
-        from shadowing_pipeline.core.pipeline import ShadowingVideoPipeline
-        script_dict = {
-            "title": "Shorts Only Test",
-            "shorts": [
-                {
-                    "title": "Quick Short",
-                    "hook_text": "Listen to this phrase",
-                    "segment_ids": ["s1"],
-                    "description": "Short description",
-                }
-            ],
+    def test_independent_reels_pipeline(self):
+        from shadowing_pipeline.core.reels_pipeline import ReelsPipeline
+
+        reel_script = {
+            "title": "Quick Coffee Order",
+            "hook_text": "Stop saying 'I want coffee'!",
+            "caption": "Practice ordering coffee naturally.",
+            "hashtags": ["#english", "#shadowing", "#reels"],
+            "end_text": "Save for daily practice!",
             "segments": [
                 {
-                    "id": "s1",
+                    "id": "r1",
                     "type": "shadow",
-                    "text": "Practice this sentence aloud.",
+                    "text": "Could I get an iced latte, please?",
+                    "stress": ["iced", "latte"],
                 }
             ],
             "settings": {
                 "voice_teacher": "af_bella",
                 "voice_speaker_a": "af_nicole",
                 "voice_speaker_b": "am_adam",
-                "speed": 0.90,
+                "speed": 0.95,
             },
         }
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             out_dir = Path(tmp_dir)
-            pipeline = ShadowingVideoPipeline()
+            pipeline = ReelsPipeline()
 
             def mock_tts(text, voice):
                 p = out_dir / "t.wav"
@@ -939,23 +937,33 @@ class TestShortsOnlyAndVoiceSettings(unittest.TestCase):
                 return str(p)
 
             def mock_trans(path):
-                return [{"word": "Practice", "start": 0.1, "end": 0.5}, {"word": "this.", "start": 0.5, "end": 1.0}]
+                return [
+                    {"word": "Could", "start": 0.1, "end": 0.3},
+                    {"word": "I", "start": 0.3, "end": 0.4},
+                    {"word": "get", "start": 0.4, "end": 0.6},
+                    {"word": "an", "start": 0.6, "end": 0.7},
+                    {"word": "iced", "start": 0.7, "end": 1.0},
+                    {"word": "latte,", "start": 1.0, "end": 1.4},
+                    {"word": "please?", "start": 1.4, "end": 1.8},
+                ]
 
             pipeline.audio_provider.custom_tts = mock_tts
             pipeline.audio_provider.custom_transcribe = mock_trans
 
             res = pipeline.run(
-                script_input=script_dict,
+                script_input=reel_script,
                 output_dir=str(out_dir),
-                shorts_only=True,
             )
 
-            # In shorts_only mode, video is None and shorts list is returned
-            self.assertIsNone(res["video"])
-            self.assertGreaterEqual(len(res["shorts"]), 1)
-            self.assertTrue(Path(res["shorts"][0]).exists())
+            self.assertEqual(len(res["reels"]), 1)
+            self.assertTrue(Path(res["reels"][0]).exists())
+            self.assertEqual(len(res["metadata"]), 1)
+            self.assertTrue(Path(res["metadata"][0]).exists())
+            caption_file = Path(res["reels"][0]).with_name("reel_01_Quick_Coffee_Order_caption.txt")
+            self.assertTrue(caption_file.exists())
+            self.assertIn("#shadowing", caption_file.read_text(encoding="utf-8"))
             self.assertEqual(pipeline.timeline_builder.voices_config["teacher"]["voice_id"], "af_bella")
-            self.assertEqual(pipeline.timeline_builder.voices_config["teacher"]["speed"], 0.90)
+            self.assertEqual(pipeline.timeline_builder.voices_config["teacher"]["speed"], 0.95)
 
     def test_dialogue_with_lines_and_empty_text_healing(self):
         # Verify script with dialogue formatted with lines and no top-level text validates cleanly

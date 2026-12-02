@@ -1105,26 +1105,50 @@ class AudioSynchronizer:
     # Main entry point
     # ─────────────────────────────────────────────────────────────────────────
 
+    def _get_audio_asset_dirs(self, folder: str) -> list:
+        """Returns candidate directories for audio assets (supports backend/assets and backend/backend/assets)."""
+        backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        candidates = [
+            os.path.join(backend_dir, "assets", folder),
+            os.path.join(backend_dir, "backend", "assets", folder),
+            os.path.join("assets", folder),
+        ]
+        seen = []
+        for c in candidates:
+            norm = os.path.abspath(c)
+            if norm not in seen and os.path.isdir(norm):
+                seen.append(norm)
+        return seen
+
     def _find_audio_asset(self, folder: str, name: str) -> str:
         """Find matching .wav/.mp3/.m4a/.ogg asset in assets/<folder>/, with ambient_soft fallback for music."""
         if not name or name == "none":
             return ""
-        base_dir = os.path.join("assets", folder)
-        if not os.path.isdir(base_dir):
+        dirs = self._get_audio_asset_dirs(folder)
+        if not dirs:
             return ""
         exts = (".wav", ".mp3", ".m4a", ".ogg")
-        for ext in exts:
-            cand = os.path.join(base_dir, f"{name}{ext}")
-            if os.path.exists(cand):
-                return cand
+        names_to_try = [name]
+        if name == "whoosh":
+            names_to_try.append("woosh")
+        elif name == "woosh":
+            names_to_try.append("whoosh")
+
+        for base_dir in dirs:
+            for nm in names_to_try:
+                for ext in exts:
+                    cand = os.path.join(base_dir, f"{nm}{ext}")
+                    if os.path.exists(cand):
+                        return cand
         if folder == "music":
-            for ext in exts:
-                fb = os.path.join(base_dir, f"ambient_soft{ext}")
-                if os.path.exists(fb):
-                    return fb
-            for fname in sorted(os.listdir(base_dir)):
-                if fname.lower().endswith(exts):
-                    return os.path.join(base_dir, fname)
+            for base_dir in dirs:
+                for ext in exts:
+                    fb = os.path.join(base_dir, f"ambient_soft{ext}")
+                    if os.path.exists(fb):
+                        return fb
+                for fname in sorted(os.listdir(base_dir)):
+                    if fname.lower().endswith(exts):
+                        return os.path.join(base_dir, fname)
         return ""
 
     def _mix_bgm_and_sfx(self, audio_track_path: str, timeline: list, total_audio_dur: float, job_dir: str) -> str:

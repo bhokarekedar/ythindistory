@@ -20,7 +20,6 @@ from shadowing_pipeline.core.exporters import (
 )
 from shadowing_pipeline.core.schema import parse_and_validate_script
 from shadowing_pipeline.core.scene_manager import generate_scene_image
-from shadowing_pipeline.core.shorts_generator import export_all_shorts
 from shadowing_pipeline.core.timeline import TimelineBuilder
 from shadowing_pipeline.core.video_renderer import VideoRenderer
 from shadowing_pipeline.core.visual_engine import VisualEngine
@@ -65,7 +64,6 @@ class ShadowingVideoPipeline:
         auto_upload: bool = False,
         privacy: str = "private",
         progress_callback: Optional[Callable[[int, int, float], None]] = None,
-        shorts_only: bool = False,
     ) -> Dict[str, Any]:
         """Runs the complete script-to-video generation pipeline.
 
@@ -200,25 +198,6 @@ class ShadowingVideoPipeline:
             f"✅ Timeline created: {len(events)} events, total duration: {total_duration:.1f}s"
         )
 
-        if shorts_only:
-            print("📱 Shorts-only generation mode requested: rendering vertical Reels/Shorts...")
-            shorts_paths = export_all_shorts(
-                script=script,
-                all_events=events,
-                output_dir=out_path,
-                config=self.config,
-                progress_callback=progress_callback,
-            )
-            print(f"✅ Exported {len(shorts_paths)} YouTube Shorts to {out_path / 'shorts'}")
-            return {
-                "video": None,
-                "srt": None,
-                "timeline": None,
-                "chapters": None,
-                "duration": total_duration,
-                "shorts": shorts_paths,
-            }
-
         # File naming
         raw_title = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in script.title)
         if preview_part is not None:
@@ -306,26 +285,12 @@ class ShadowingVideoPipeline:
             f"\n🎉 Video rendered successfully in {elapsed:.1f}s ({fps_render:.1f} fps rendering speed)!"
         )
 
-        # 6. Export YouTube Shorts (1080x1920 vertical)
-        shorts_paths = []
-        shorts_cfg = self.config.get("shorts", {})
-        if shorts_cfg.get("enabled", True) and script.shorts:
-            print("📱 Exporting vertical YouTube Shorts (1080x1920)...")
-            shorts_paths = export_all_shorts(
-                script=script,
-                all_events=events,
-                output_dir=out_path,
-                config=self.config,
-            )
-            print(f"✅ Exported {len(shorts_paths)} YouTube Shorts to {out_path / 'shorts'}")
-
         result_dict = {
             "video": final_mp4,
             "srt": final_srt,
             "timeline": final_json,
             "chapters": final_chapters,
             "duration": total_duration,
-            "shorts": shorts_paths,
         }
         if yt_meta_paths:
             result_dict.update({

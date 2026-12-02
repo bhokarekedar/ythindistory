@@ -622,8 +622,10 @@ export default function EnglishShadowingStudio() {
       }
     }
 
-    if (!parsed.shorts || !Array.isArray(parsed.shorts) || parsed.shorts.length === 0) {
-      setErrorMsg("⚠️ Cannot generate Reels: The script does not contain a 'shorts' array with items.\nMake sure your script includes {\"shorts\": [ { \"title\": \"...\", \"hook_text\": \"...\", \"segment_ids\": [\"...\"] } ] }.");
+    const isSingleReel = Boolean(parsed && parsed.hook_text && Array.isArray(parsed.segments) && parsed.segments.length > 0);
+    const isBatchReels = Boolean(parsed && Array.isArray(parsed.reels) && parsed.reels.length > 0);
+    if (!isSingleReel && !isBatchReels) {
+      setErrorMsg("⚠️ Cannot generate Reels: Script must be a Reel JSON (with 'hook_text' and 'segments') or a Reels batch (with a 'reels' array).");
       return;
     }
 

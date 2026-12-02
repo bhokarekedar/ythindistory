@@ -897,10 +897,14 @@ def execute_resume_pipeline(job_id: str, state: dict):
         allow_youtube = publishing_cfg.get("enable_youtube_webhook", False)
         allow_facebook = publishing_cfg.get("enable_facebook_upload", False)
 
+        effective_webhook_url = request.webhook_url
+        if not effective_webhook_url and allow_youtube and channel_type in ["movie_recap", "full_movie"]:
+            effective_webhook_url = "http://localhost:5678/webhook/video-complete"
+
         if channel_type in ["cartoon_story"] or not allow_youtube:
             print(f"  [Publishing] 🛑 Auto-upload to YouTube & Facebook is PAUSED ({channel_type} mode).")
             print(f"  [Publishing] 📁 Preserving output video permanently at: {final_output}")
-        elif request.webhook_url and allow_youtube:
+        elif effective_webhook_url and allow_youtube:
             abs_video_path = os.path.abspath(final_output)
             abs_metadata_path = os.path.abspath(metadata_output)
             with open(abs_metadata_path, "r", encoding="utf-8") as f:
@@ -918,7 +922,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
                 "description": meta.get("description", ""),
                 "tags": meta.get("keywords", [])
             }
-            send_webhook_with_n8n_autostart(request.webhook_url, payload)
+            send_webhook_with_n8n_autostart(effective_webhook_url, payload)
             schedule_delayed_output_cleanup(video_id, delay_seconds=180)
 
         if allow_facebook and os.getenv("FB_PAGE_ACCESS_TOKEN") and os.getenv("FB_PAGE_ID") and channel_type not in ["full_movie", "cartoon_story"]:
@@ -1523,7 +1527,7 @@ def generate_full_movie_from_json(req: FullMovieJsonRequest, background_tasks: B
         url=movie_path,
         target_language=target_lang,
         channel_type="full_movie",
-        webhook_url=req.webhook_url,
+        webhook_url=req.webhook_url or "http://localhost:5678/webhook/video-complete",
         watermark=req.watermark,
         textWatermark=req.textWatermark,
         burn_subtitles=req.burn_subtitles,
@@ -1553,17 +1557,23 @@ def generate_full_movie_from_json(req: FullMovieJsonRequest, background_tasks: B
     # Preflight check for music & sfx stems referenced in segments
     audio_warnings = []
     exts = (".wav", ".mp3", ".m4a", ".ogg")
-    music_dir = os.path.join("assets", "music")
-    sfx_dir = os.path.join("assets", "sfx")
+    backend_dir = os.path.dirname(os.path.abspath(__file__))
+    music_dirs = [d for d in (os.path.join(backend_dir, "assets", "music"), os.path.join(backend_dir, "backend", "assets", "music")) if os.path.isdir(d)]
+    sfx_dirs = [d for d in (os.path.join(backend_dir, "assets", "sfx"), os.path.join(backend_dir, "backend", "assets", "sfx")) if os.path.isdir(d)]
     referenced_music = sorted({s.get("music") for s in segments if s.get("music") and s.get("music") != "none"})
     referenced_sfx = sorted({s.get("sfx") for s in segments if s.get("sfx") and s.get("sfx") != "none"})
     missing_music = [
         m for m in referenced_music
-        if not (os.path.isdir(music_dir) and any(os.path.exists(os.path.join(music_dir, f"{m}{e}")) for e in exts))
+        if not any(os.path.exists(os.path.join(d, f"{m}{e}")) for d in music_dirs for e in exts)
     ]
     missing_sfx = [
         x for x in referenced_sfx
-        if not (os.path.isdir(sfx_dir) and any(os.path.exists(os.path.join(sfx_dir, f"{x}{e}")) for e in exts))
+        if not any(
+            os.path.exists(os.path.join(d, f"{alt}{e}"))
+            for d in sfx_dirs
+            for alt in ([x, "woosh"] if x == "whoosh" else [x])
+            for e in exts
+        )
     ]
     if missing_music:
         audio_warnings.append(f"Missing music stems in backend/assets/music/ (will use fallback if available): {', '.join(missing_music)}")
@@ -2696,26 +2706,53 @@ def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, app
                 shadowing_jobs[job_id]["status_text"] = f"Rendering frames: {rendered}/{total} ({pct:.0f}%)"
             _save_shadowing_jobs()
 
-        pipeline = ShadowingVideoPipeline()
         backend_dir = Path(__file__).resolve().parent
+        if shorts_only:
+            from shadowing_pipeline.core.reels_pipeline import ReelsPipeline
+
+            reels_pipeline = ReelsPipeline()
+            results = reels_pipeline.run(
+                script_input=script_data,
+                output_dir=str(backend_dir / "output" / "reels"),
+                auto_upload=(not preview),
+                privacy="private",
+                progress_callback=progress_cb,
+            )
+            shadowing_jobs[job_id]["status"] = "completed"
+            shadowing_jobs[job_id]["progress"] = 100.0
+            shorts_urls = [f"/output/reels/{Path(p).name}" for p in results.get("reels", [])]
+            res_dict = {
+                "duration": round(sum(results.get("durations", [])), 2),
+                "shorts": shorts_urls,
+                "is_shorts_only": True,
+            }
+            if "youtube_url" in results:
+                res_dict["youtube_url"] = results["youtube_url"]
+            if "youtube_upload" in results:
+                res_dict["youtube_upload"] = results["youtube_upload"]
+            if "youtube_upload_error" in results:
+                res_dict["youtube_upload_error"] = results["youtube_upload_error"]
+            shadowing_jobs[job_id]["result"] = res_dict
+            _save_shadowing_jobs()
+            return
+
+        pipeline = ShadowingVideoPipeline()
         results = pipeline.run(
             script_input=script_data,
             output_dir=str(backend_dir / "output"),
             preview=preview,
-            auto_upload=(not preview and not shorts_only),
+            auto_upload=(not preview),
             privacy="private",
             progress_callback=progress_cb,
-            shorts_only=shorts_only,
         )
 
         shadowing_jobs[job_id]["status"] = "completed"
         shadowing_jobs[job_id]["progress"] = 100.0
 
-        shorts_urls = [f"/output/shorts/{Path(p).name}" for p in results.get("shorts", [])]
         res_dict = {
             "duration": results.get("duration", 0),
-            "shorts": shorts_urls,
-            "is_shorts_only": shorts_only,
+            "shorts": [],
+            "is_shorts_only": False,
         }
         if results.get("video"):
             vid_filename = Path(results["video"]).name
