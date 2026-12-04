@@ -138,9 +138,11 @@ class ReelsPipeline:
             caption_path = out_path / f"{stem}_caption.txt"
 
             script_proxy = SimpleNamespace(title=reel.title, segments=reel.segments)
+            print(f"🎙️ [Reels {idx}/{total}] Audio is generating for '{reel.title}'...", flush=True)
             events = self.timeline_builder.build_timeline(script_proxy, preview=False)
             total_dur = events[-1].end_time if events else 0.0
             durations.append(round(total_dur, 2))
+            print(f"✅ [Reels {idx}/{total}] Audio ready ({total_dur:.1f}s).", flush=True)
 
             max_dur = float(reel.max_duration_seconds or default_max_dur)
             if total_dur > max_dur:
@@ -153,8 +155,10 @@ class ReelsPipeline:
 
             if resume and mp4_path.exists() and mp4_path.stat().st_size > 0:
                 logger.info("Resume: skipping existing Reel %s", mp4_path)
+                print(f"⏭️ [Reels {idx}/{total}] Using existing video: {mp4_path}", flush=True)
                 rendered_paths.append(str(mp4_path))
             else:
+                print(f"🎬 [Reels {idx}/{total}] Video is generating ({mp4_path.name})...", flush=True)
                 self.renderer.set_scenario(reel.scenario)
                 res = self.renderer.render_reel(
                     hook_text=reel.hook_text,
@@ -162,6 +166,7 @@ class ReelsPipeline:
                     out_path=mp4_path,
                     end_text=reel.end_text,
                 )
+                print(f"✅ [Reels {idx}/{total}] Video generated: {mp4_path}", flush=True)
                 if res:
                     rendered_paths.append(res)
 

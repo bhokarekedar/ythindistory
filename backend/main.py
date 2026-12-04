@@ -2771,6 +2771,7 @@ class ShadowingApplyPatchesRequest(BaseModel):
 
 def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, approved_patches: list = None, shorts_only: bool = False):
     try:
+        print(f"\n🚀 [Shadowing Job {job_id}] Started (shorts_only={shorts_only}, preview={preview})", flush=True)
         from shadowing_pipeline.core.pipeline import ShadowingVideoPipeline
         from shadowing_pipeline.core.auditor import ShadowingScriptAuditor
 
@@ -2818,6 +2819,7 @@ def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, app
                 res_dict["youtube_upload_error"] = results["youtube_upload_error"]
             shadowing_jobs[job_id]["result"] = res_dict
             _save_shadowing_jobs()
+            print(f"🎉 [Shadowing Job {job_id}] Completed Reels!", flush=True)
             return
 
         pipeline = ShadowingVideoPipeline()
@@ -2860,7 +2862,9 @@ def _run_shadowing_job_worker(job_id: str, script_data: dict, preview: bool, app
 
         shadowing_jobs[job_id]["result"] = res_dict
         _save_shadowing_jobs()
+        print(f"🎉 [Shadowing Job {job_id}] Completed Video!", flush=True)
     except Exception as e:
+        print(f"❌ [Shadowing Job {job_id}] Failed: {e}", flush=True)
         shadowing_jobs[job_id]["status"] = "failed"
         shadowing_jobs[job_id]["error"] = str(e)
         _save_shadowing_jobs()

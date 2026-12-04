@@ -191,11 +191,12 @@ class ShadowingVideoPipeline:
         print(f"✅ Script validated: '{script.title}' ({len(script.segments)} segments)")
 
         # 2. Build Timeline
-        print(f"⏱️ Building timeline (preview={preview})...")
+        print(f"🎙️ [Shadowing] Audio is generating (preview={preview})...", flush=True)
         events = self.timeline_builder.build_timeline(script, preview=preview)
         total_duration = events[-1].end_time if events else 0.0
         print(
-            f"✅ Timeline created: {len(events)} events, total duration: {total_duration:.1f}s"
+            f"✅ [Shadowing] Audio & timeline ready: {len(events)} events, total duration: {total_duration:.1f}s",
+            flush=True,
         )
 
         # File naming
@@ -254,11 +255,11 @@ class ShadowingVideoPipeline:
             print(f"✅ YouTube metadata exported to {out_path / 'metadata.json'}")
 
         # 4. Assemble Master Audio & Pre-compute Waveform Bars
-        print("🎵 Assembling master audio track...")
+        print("🎵 [Shadowing] Assembling master audio track...", flush=True)
         audio_builder = AudioBuilder(temp_dir=temp_dir, config=self.config)
         master_audio_path = audio_builder.assemble_master_audio(events, master_wav)
 
-        print("📊 Extracting audio waveform envelope...")
+        print("📊 [Shadowing] Extracting audio waveform envelope...", flush=True)
         amplitude_matrix = audio_builder.extract_frame_amplitudes(
             master_audio_path,
             fps=self.visual_engine.fps,
@@ -266,7 +267,7 @@ class ShadowingVideoPipeline:
         )
 
         # 5. Render Video Frames & Stream directly to FFmpeg
-        print(f"🎬 Rendering and encoding {final_mp4} at 1080p 30fps...")
+        print(f"🎬 [Shadowing] Video is generating ({final_mp4})...", flush=True)
         start_time = time.time()
         self.video_renderer.render_video(
             events=events,
@@ -277,6 +278,7 @@ class ShadowingVideoPipeline:
             resume=resume,
             preview_mode=preview_mode,
         )
+        print(f"✅ [Shadowing] Video generated: {final_mp4}", flush=True)
         elapsed = time.time() - start_time
         fps_render = (
             int(round(total_duration * self.visual_engine.fps)) / max(0.1, elapsed)
