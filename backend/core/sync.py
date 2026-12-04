@@ -113,17 +113,19 @@ class AudioSynchronizer:
         v_stream,
         is_flipped: bool = True,
         zoom_level: float = 1.08,
-        use_blur_canvas: bool = True,
+        use_blur_canvas: bool = False,
         clip_duration: float = 0.0,
         zoom_in: bool = True,
         hide_bottom_subs: bool = False,
+        pan_dir: int = 1,
     ):
         """
         Applies a multi-layered visual transform to defeat YouTube Content ID automated fingerprinting:
-        1. Blurred Dynamic Canvas: Scales canvas to 1280x720 heavily blurred, with foreground at ~82% centered.
-        2. Smooth Ken Burns Motion (when clip_duration > 0): Continuous 1.06x <-> 1.13x subpixel zoom without scale pops.
-           When hide_bottom_subs=True, uses 1.12x <-> 1.19x zoom and shifts crop Y upward (0.20) to push burned-in bottom subs out.
-        3. Horizontal Flip (hflip): Inverts 2D spatial coordinates.
+        1. Full-bleed 1280x720 framing (or blurred canvas if use_blur_canvas=True).
+        2. Smooth Ken Burns Zoom + Subtle Horizontal Pan (when clip_duration > 0):
+           Continuous 1.06x <-> 1.16x zoom with alternating left/right pan.
+           When hide_bottom_subs=True, uses 1.12x <-> 1.22x zoom and shifts crop Y upward (0.20).
+        3. Optional Horizontal Flip (hflip) when no on-screen text is present.
         4. Color & Luminance Grading + Dynamic Film Grain Noise.
         """
         if use_blur_canvas:
@@ -141,16 +143,21 @@ class AudioSynchronizer:
                 d_safe = max(0.1, float(clip_duration))
                 base_z = 1.12 if hide_bottom_subs else 1.06
                 zoom_expr = (
-                    f"{base_z:.2f}+0.07*(t/{d_safe:.3f})"
+                    f"{base_z:.2f}+0.10*(t/{d_safe:.3f})"
                     if zoom_in
-                    else f"{base_z + 0.07:.2f}-0.07*(t/{d_safe:.3f})"
+                    else f"{base_z + 0.10:.2f}-0.10*(t/{d_safe:.3f})"
+                )
+                x_expr = (
+                    f"(iw-1050)*(0.35+0.30*(t/{d_safe:.3f}))"
+                    if pan_dir >= 0
+                    else f"(iw-1050)*(0.65-0.30*(t/{d_safe:.3f}))"
                 )
                 y_expr = "(ih-590)*0.20" if hide_bottom_subs else "(ih-590)/2"
                 fg = (
                     fg.filter("scale", 1050, 590, force_original_aspect_ratio="increase")
                     .filter("crop", 1050, 590)
                     .filter("scale", w=f"iw*({zoom_expr})", h=-2, eval="frame")
-                    .filter("crop", 1050, 590, "(iw-1050)/2", y_expr)
+                    .filter("crop", 1050, 590, x_expr, y_expr)
                 )
             else:
                 crop_ratio = round(1.0 / zoom_level, 4)
@@ -171,9 +178,14 @@ class AudioSynchronizer:
                 d_safe = max(0.1, float(clip_duration))
                 base_z = 1.12 if hide_bottom_subs else 1.06
                 zoom_expr = (
-                    f"{base_z:.2f}+0.07*(t/{d_safe:.3f})"
+                    f"{base_z:.2f}+0.10*(t/{d_safe:.3f})"
                     if zoom_in
-                    else f"{base_z + 0.07:.2f}-0.07*(t/{d_safe:.3f})"
+                    else f"{base_z + 0.10:.2f}-0.10*(t/{d_safe:.3f})"
+                )
+                x_expr = (
+                    f"(iw-1280)*(0.35+0.30*(t/{d_safe:.3f}))"
+                    if pan_dir >= 0
+                    else f"(iw-1280)*(0.65-0.30*(t/{d_safe:.3f}))"
                 )
                 y_expr = "(ih-720)*0.20" if hide_bottom_subs else "(ih-720)/2"
                 v_stream = (
@@ -182,7 +194,7 @@ class AudioSynchronizer:
                     .filter("scale", 1280, 720, force_original_aspect_ratio="increase")
                     .filter("crop", 1280, 720)
                     .filter("scale", w=f"iw*({zoom_expr})", h=-2, eval="frame")
-                    .filter("crop", 1280, 720, "(iw-1280)/2", y_expr)
+                    .filter("crop", 1280, 720, x_expr, y_expr)
                     .filter("setsar", 1)
                 )
             else:
@@ -588,9 +600,20 @@ class AudioSynchronizer:
             seg_chunk_path = os.path.join(chunks_dir, f"chunk_{chunk_idx:04d}_seg.mp4")
             if not (os.path.exists(seg_chunk_path) and os.path.getsize(seg_chunk_path) > 0):
                 if clip_candidates:
-                    # Keep internal transitions as smooth 0.25s dissolves; act/twist fades happen at chunk boundaries
-                    xfade_dur = 0.25
-                    xfade_type = "dissolve"
+                    # Clean hard cuts by default; smooth 'fade' only when explicitly requested (never pixelated 'dissolve')
+                    seg_transition = str(entry.get("transition") or "cut").lower()
+                    xfade_dur = 0.20 if seg_transition == "fade" else 0.0
+                    xfade_type = "fade"
+
+                    # Avoid mirroring shots that feature on-screen text, signs, letters, or documents
+                    src_sub = str(entry.get("source_subtitle") or "").strip()
+                    clip_desc_l = str(entry.get("clip_description") or "").lower()
+                    has_all_caps_sub = bool(src_sub and any(c.isalpha() for c in src_sub) and src_sub == src_sub.upper())
+                    has_text_keywords = any(
+                        kw in clip_desc_l
+                        for kw in ("sign", "letter", "note", "newspaper", "headline", "plaque", "register", "check", "document", "book", "credits", "text")
+                    )
+                    flip_clip = not (entry.get("scene_type") == "on_screen_text" or has_all_caps_sub or has_text_keywords)
 
                     # Greedily select clips at 1.0x natural speed until tts_dur is filled
                     selected: list = []  # list of (start, end)
@@ -667,16 +690,19 @@ class AudioSynchronizer:
                         )
                         sv = self._apply_anti_copyright_shield(
                             sv,
-                            is_flipped=True,
+                            is_flipped=flip_clip,
                             clip_duration=d_k,
                             zoom_in=((chunk_idx + k) % 2 == 0),
                             hide_bottom_subs=hide_bottom_subs,
+                            pan_dir=(1 if (chunk_idx + k) % 2 == 0 else -1),
                         )
                         sv = sv.filter("fps", fps=30, round="near").filter("settb", "AVTB").filter("format", "yuv420p")
                         sub_streams.append((sv, d_k))
 
                     if len(sub_streams) == 1:
                         v = sub_streams[0][0]
+                    elif xfade_dur <= 0.0:
+                        v = ffmpeg.concat(*[sv for sv, _ in sub_streams], v=1, a=0)
                     else:
                         v, running_len = sub_streams[0]
                         for sv, d_k in sub_streams[1:]:
@@ -1152,11 +1178,46 @@ class AudioSynchronizer:
         return ""
 
     def _mix_bgm_and_sfx(self, audio_track_path: str, timeline: list, total_audio_dur: float, job_dir: str) -> str:
-        """Optional sidechain-ducked BGM + transition SFX mixer when assets/music or assets/sfx exist."""
-        bgm_entry = next(
-            (e for e in timeline if e.get("music") and e.get("music") != "none" and self._find_audio_asset("music", e["music"])),
-            None,
-        )
+        """Multi-track sidechain-ducked BGM + transition SFX mixer across acts/moods."""
+        # 1. Group consecutive segments into music spans by resolved BGM file
+        raw_spans = []
+        for e in timeline:
+            m_name = e.get("music") or "none"
+            m_path = self._find_audio_asset("music", m_name) if m_name != "none" else ""
+            s_t = float(e.get("audio_start", 0.0))
+            e_t = float(e.get("audio_end", s_t))
+            raw_vol = float(e.get("music_volume", 0.15) or 0.15)
+            vol = max(0.03, min(0.08, raw_vol * 0.35))
+            if raw_spans and raw_spans[-1]["path"] == m_path:
+                raw_spans[-1]["end"] = e_t
+                raw_spans[-1]["vols"].append(vol)
+            else:
+                raw_spans.append({"path": m_path, "start": s_t, "end": e_t, "vols": [vol]})
+
+        # Merge ultra-short (<15s) BGM spans into neighbors to avoid jarring music flips
+        merged_spans = []
+        for sp in raw_spans:
+            if not sp["path"]:
+                continue
+            if merged_spans and (sp["end"] - sp["start"] < 15.0):
+                merged_spans[-1]["end"] = sp["end"]
+                merged_spans[-1]["vols"].extend(sp["vols"])
+            else:
+                merged_spans.append(sp)
+        if len(merged_spans) > 1 and (merged_spans[0]["end"] - merged_spans[0]["start"] < 15.0):
+            merged_spans[1]["start"] = merged_spans[0]["start"]
+            merged_spans[1]["vols"] = merged_spans[0]["vols"] + merged_spans[1]["vols"]
+            merged_spans.pop(0)
+
+        # Fill gaps between spans & extend final span to total_audio_dur
+        for idx_s, sp in enumerate(merged_spans):
+            if idx_s == 0:
+                sp["start"] = 0.0
+            if idx_s + 1 < len(merged_spans):
+                sp["end"] = merged_spans[idx_s + 1]["start"] + 0.8  # 0.8s smooth overlap
+            else:
+                sp["end"] = max(sp["end"], total_audio_dur)
+
         sfx_events = []
         for e in timeline:
             sfx_name = e.get("sfx", "none")
@@ -1165,7 +1226,7 @@ class AudioSynchronizer:
                 if sfx_path:
                     sfx_events.append((max(0.0, float(e["audio_start"]) - 0.15), sfx_path))
 
-        if not bgm_entry and not sfx_events:
+        if not merged_spans and not sfx_events:
             return audio_track_path
 
         mixed_out = os.path.join(job_dir, "narrator_mixed_audio.wav")
@@ -1176,17 +1237,35 @@ class AudioSynchronizer:
             mix_labels = ["[0:a]"]
             idx = 1
 
-            if bgm_entry:
-                bgm_path = self._find_audio_asset("music", bgm_entry["music"])
-                raw_vol = float(bgm_entry.get("music_volume", 0.15) or 0.15)
-                vol = max(0.03, min(0.08, raw_vol * 0.35))
-                inputs += ["-stream_loop", "-1", "-t", f"{total_audio_dur:.2f}", "-i", bgm_path]
+            bgm_labels = []
+            for sp in merged_spans:
+                span_dur = max(0.5, sp["end"] - sp["start"])
+                avg_vol = sum(sp["vols"]) / max(1, len(sp["vols"]))
+                delay_ms = int(round(sp["start"] * 1000))
+                fade_d = min(1.0, span_dur * 0.25)
+                fade_out_st = max(0.0, span_dur - fade_d)
+                inputs += ["-stream_loop", "-1", "-t", f"{span_dur:.2f}", "-i", sp["path"]]
                 filter_parts.append(
-                    f"[{idx}:a]volume={vol:.3f}[bgm];"
-                    f"[bgm][0:a]sidechaincompress=threshold=0.015:ratio=10:attack=25:release=350[ducked]"
+                    f"[{idx}:a]volume={avg_vol:.3f},"
+                    f"afade=t=in:st=0:d={fade_d:.2f},"
+                    f"afade=t=out:st={fade_out_st:.2f}:d={fade_d:.2f},"
+                    f"adelay={delay_ms}|{delay_ms}[bgm{idx}]"
+                )
+                bgm_labels.append(f"[bgm{idx}]")
+                idx += 1
+
+            if bgm_labels:
+                if len(bgm_labels) == 1:
+                    bgm_bed = bgm_labels[0]
+                else:
+                    filter_parts.append(
+                        f"{''.join(bgm_labels)}amix=inputs={len(bgm_labels)}:duration=longest:normalize=0[bgm_bed]"
+                    )
+                    bgm_bed = "[bgm_bed]"
+                filter_parts.append(
+                    f"{bgm_bed}[0:a]sidechaincompress=threshold=0.015:ratio=10:attack=25:release=350[ducked]"
                 )
                 mix_labels.append("[ducked]")
-                idx += 1
 
             for ts, spath in sfx_events[:30]:
                 delay_ms = int(round(ts * 1000))
@@ -1202,7 +1281,7 @@ class AudioSynchronizer:
                 "-map", "[aout]", "-ac", "2", "-ar", "48000", mixed_out,
             ]
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            print(f"  [Audio Mix] 🎵 Mixed sidechain-ducked BGM + {len(sfx_events)} SFX cue(s) -> {mixed_out}")
+            print(f"  [Audio Mix] 🎵 Mixed {len(bgm_labels)} BGM span(s) + {len(sfx_events)} SFX cue(s) -> {mixed_out}")
             return mixed_out
         except Exception as err:
             print(f"  [Audio Mix] ⚠️ Skipping BGM/SFX mix ({err}); using dry narrator WAV.")
