@@ -2726,7 +2726,14 @@ def _load_shadowing_jobs() -> Dict[str, Dict[str, Any]]:
     if SHADOWING_JOBS_FILE.exists():
         try:
             with open(SHADOWING_JOBS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                jobs = json.load(f)
+            # Any job left in queued/processing on disk lost its worker thread on server restart
+            for jid, jdata in jobs.items():
+                if isinstance(jdata, dict) and jdata.get("status") in ("queued", "processing"):
+                    jdata["status"] = "failed"
+                    jdata["status_text"] = "Interrupted by server restart"
+                    jdata["error"] = "Backend server restarted while job was in progress. Please re-run generation."
+            return jobs
         except Exception:
             pass
     return {}
@@ -2888,16 +2895,41 @@ def start_shadowing_reels_generation(req: ShadowingGenerateRequest):
     return start_shadowing_generation(req)
 
 
+@app.get("/api/tts/config")
+def get_tts_config():
+    """Returns active TTS provider ('gemini' or 'kokoro') and role defaults for UI."""
+    from shadowing_pipeline.core.audio_provider import get_tts_provider
+    provider = get_tts_provider()
+    return {
+        "provider": provider,
+        "defaults": (
+            {"speaker_a": "af_heart", "speaker_b": "am_michael", "teacher": "af_bella"}
+            if provider == "kokoro"
+            else {"speaker_a": "Aoede", "speaker_b": "Achird", "teacher": "Aoede"}
+        ),
+    }
+
+
 @app.post("/api/shadowing/voice-sample")
 def generate_voice_sample(req: ShadowingVoiceSampleRequest):
     try:
-        from shadowing_pipeline.core.audio_provider import AudioProvider, map_to_kokoro_voice
+        from shadowing_pipeline.core.audio_provider import (
+            AudioProvider,
+            get_tts_provider,
+            map_to_gemini_voice,
+            map_to_kokoro_voice,
+        )
         from pathlib import Path
         backend_dir = Path(__file__).resolve().parent
         samples_dir = backend_dir / "output" / "samples"
         samples_dir.mkdir(parents=True, exist_ok=True)
 
-        voice_id, _ = map_to_kokoro_voice(req.voice)
+        tts_provider = get_tts_provider()
+        if tts_provider == "kokoro":
+            voice_id, _ = map_to_kokoro_voice(req.voice)
+        else:
+            voice_id, _ = map_to_gemini_voice(req.voice)
+
         safe_voice = voice_id.replace(" ", "_")
         speed = round(float(req.speed), 2)
 
@@ -2912,17 +2944,23 @@ def generate_voice_sample(req: ShadowingVoiceSampleRequest):
             else:
                 text = "Hello and welcome! Repeat after me: I am ready to speak English fluently."
 
-        sample_filename = f"sample_{safe_voice}_{speed:.2f}.wav"
+        sample_filename = f"sample_{tts_provider}_{safe_voice}_{speed:.2f}.wav"
         target_path = samples_dir / sample_filename
 
         provider = AudioProvider()
-        provider._kokoro_tts(text=text, voice=voice_id, dst_wav=str(target_path), speed=speed)
+        if tts_provider == "kokoro":
+            ok = provider._kokoro_tts(text=text, voice=voice_id, dst_wav=str(target_path), speed=speed)
+        else:
+            ok = provider._gemini_tts(text=text, voice=voice_id, dst_wav=str(target_path), speed=speed)
+        if not ok:
+            raise RuntimeError(f"{tts_provider} TTS failed to generate voice sample.")
         dur = provider._get_audio_duration(str(target_path))
 
         return {
             "audio_url": f"/output/samples/{sample_filename}",
             "duration": dur,
             "voice": voice_id,
+            "provider": tts_provider,
             "speed": speed,
             "text": text,
         }

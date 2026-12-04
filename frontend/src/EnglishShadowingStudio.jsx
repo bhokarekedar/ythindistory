@@ -2,6 +2,17 @@ import React, { useState, useMemo, useEffect } from 'react';
 
 const BACKEND_BASE = 'http://localhost:8000';
 
+const GEMINI_VOICE_OPTIONS = [
+  { id: 'Aoede', name: 'Aoede (US Female - Breezy & Natural / Teacher & Speaker A Default)', accent: 'US 🇺🇸' },
+  { id: 'Achird', name: 'Achird (US Male - Friendly & Conversational / Speaker B Default)', accent: 'US 🇺🇸' },
+  { id: 'Erinome', name: 'Erinome (US Female - Warm & Clear)', accent: 'US 🇺🇸' },
+  { id: 'Kore', name: 'Kore (US Female - Crisp & Balanced)', accent: 'US 🇺🇸' },
+  { id: 'Charon', name: 'Charon (US Male - Steady & Informative)', accent: 'US 🇺🇸' },
+  { id: 'Algenib', name: 'Algenib (US Male - Deep & Gravelly)', accent: 'US 🇺🇸' },
+  { id: 'Zephyr', name: 'Zephyr (US Female - Bright & Upbeat)', accent: 'US 🇺🇸' },
+  { id: 'Puck', name: 'Puck (US Male - Energetic & Casual)', accent: 'US 🇺🇸' }
+];
+
 const KOKORO_VOICE_OPTIONS = [
   { id: 'af_bella', name: 'Bella (US Female - Soft & Expressive / Teacher Default)', accent: 'US 🇺🇸' },
   { id: 'af_heart', name: 'Heart (US Female - Warm & Clear / Speaker A Default)', accent: 'US 🇺🇸' },
@@ -83,13 +94,13 @@ const sampleScript = {
   ],
   "settings": {
     "voices": {
-      "speaker_a": { "voice_id": "af_heart", "speed": 0.8 },
-      "speaker_b": { "voice_id": "am_michael", "speed": 0.8 },
-      "teacher": { "voice_id": "af_bella", "speed": 0.8 }
+      "speaker_a": { "voice_id": "Aoede", "speed": 0.8 },
+      "speaker_b": { "voice_id": "Achird", "speed": 0.8 },
+      "teacher": { "voice_id": "Aoede", "speed": 0.8 }
     },
-    "voice_speaker_a": "af_heart",
-    "voice_speaker_b": "am_michael",
-    "voice_teacher": "af_bella",
+    "voice_speaker_a": "Aoede",
+    "voice_speaker_b": "Achird",
+    "voice_teacher": "Aoede",
     "speed_speaker_a": 0.8,
     "speed_speaker_b": 0.8,
     "speed": 0.8
@@ -98,7 +109,19 @@ const sampleScript = {
 
 export default function EnglishShadowingStudio() {
   const [scriptJson, setScriptJson] = useState(JSON.stringify(sampleScript, null, 2));
+  const [ttsProvider, setTtsProvider] = useState('gemini');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch(`${BACKEND_BASE}/api/tts/config`)
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (data && (data.provider === 'gemini' || data.provider === 'kokoro')) {
+          setTtsProvider(data.provider);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [exportingMeta, setExportingMeta] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState('');
@@ -317,26 +340,42 @@ export default function EnglishShadowingStudio() {
     setErrorMsg('');
   };
 
+  const normalizeVoiceForProvider = (voiceId, role) => {
+    const isKokoroId = (id) => typeof id === 'string' && /^(af_|am_|bf_|bm_)/.test(id);
+    if (ttsProvider === 'kokoro') {
+      if (isKokoroId(voiceId)) return voiceId;
+      if (role === 'speaker_a') return 'af_heart';
+      if (role === 'speaker_b') return 'am_michael';
+      return 'af_bella';
+    }
+    if (!voiceId || isKokoroId(voiceId)) {
+      if (role === 'speaker_a') return 'Aoede';
+      if (role === 'speaker_b') return 'Achird';
+      return 'Aoede';
+    }
+    return voiceId;
+  };
+
   const getVoiceSettings = () => {
     try {
       const p = JSON.parse(scriptJson);
       const s = p.settings || {};
       const v = s.voices || {};
       return {
-        speakerAVoice: v.speaker_a?.voice_id || s.voice_speaker_a || 'af_heart',
+        speakerAVoice: normalizeVoiceForProvider(v.speaker_a?.voice_id || s.voice_speaker_a, 'speaker_a'),
         speakerASpeed: v.speaker_a?.speed !== undefined ? v.speaker_a.speed : (s.speed_speaker_a !== undefined ? s.speed_speaker_a : 0.8),
-        speakerBVoice: v.speaker_b?.voice_id || s.voice_speaker_b || 'am_michael',
+        speakerBVoice: normalizeVoiceForProvider(v.speaker_b?.voice_id || s.voice_speaker_b, 'speaker_b'),
         speakerBSpeed: v.speaker_b?.speed !== undefined ? v.speaker_b.speed : (s.speed_speaker_b !== undefined ? s.speed_speaker_b : 0.8),
-        teacherVoice: v.teacher?.voice_id || s.voice_teacher || 'af_bella',
+        teacherVoice: normalizeVoiceForProvider(v.teacher?.voice_id || s.voice_teacher, 'teacher'),
         teacherSpeed: v.teacher?.speed !== undefined ? v.teacher.speed : (s.speed !== undefined ? s.speed : 0.8),
       };
     } catch (_) {
       return {
-        speakerAVoice: 'af_heart',
+        speakerAVoice: normalizeVoiceForProvider(null, 'speaker_a'),
         speakerASpeed: 0.8,
-        speakerBVoice: 'am_michael',
+        speakerBVoice: normalizeVoiceForProvider(null, 'speaker_b'),
         speakerBSpeed: 0.8,
-        teacherVoice: 'af_bella',
+        teacherVoice: normalizeVoiceForProvider(null, 'teacher'),
         teacherSpeed: 0.8,
       };
     }
@@ -347,9 +386,9 @@ export default function EnglishShadowingStudio() {
       const parsed = JSON.parse(scriptJson);
       parsed.settings = parsed.settings || {};
       parsed.settings.voices = parsed.settings.voices || {
-        speaker_a: { voice_id: 'af_heart', speed: 0.8 },
-        speaker_b: { voice_id: 'am_michael', speed: 0.8 },
-        teacher: { voice_id: 'af_bella', speed: 0.8 }
+        speaker_a: { voice_id: normalizeVoiceForProvider(null, 'speaker_a'), speed: 0.8 },
+        speaker_b: { voice_id: normalizeVoiceForProvider(null, 'speaker_b'), speed: 0.8 },
+        teacher: { voice_id: normalizeVoiceForProvider(null, 'teacher'), speed: 0.8 }
       };
       if (!parsed.settings.voices[role]) {
         parsed.settings.voices[role] = {};
@@ -889,12 +928,13 @@ export default function EnglishShadowingStudio() {
           {/* Multi-Speaker Voice & Speed Control Panel */}
           {(() => {
             const vSet = getVoiceSettings();
+            const activeVoiceOptions = ttsProvider === 'kokoro' ? KOKORO_VOICE_OPTIONS : GEMINI_VOICE_OPTIONS;
             const speakers = [
               {
                 role: 'speaker_a',
                 label: '👩 Speaker A',
                 sub: 'Emma • Left Dialogue Speaker',
-                defaultId: 'af_heart',
+                defaultId: ttsProvider === 'kokoro' ? 'af_heart' : 'Aoede',
                 accentColor: '#38bdf8',
                 currentVoice: vSet.speakerAVoice,
                 currentSpeed: vSet.speakerASpeed,
@@ -903,7 +943,7 @@ export default function EnglishShadowingStudio() {
                 role: 'speaker_b',
                 label: '👨 Speaker B',
                 sub: 'Alex • Right Dialogue Speaker',
-                defaultId: 'am_michael',
+                defaultId: ttsProvider === 'kokoro' ? 'am_michael' : 'Achird',
                 accentColor: '#c084fc',
                 currentVoice: vSet.speakerBVoice,
                 currentSpeed: vSet.speakerBSpeed,
@@ -912,7 +952,7 @@ export default function EnglishShadowingStudio() {
                 role: 'teacher',
                 label: '🧑‍🏫 Teacher',
                 sub: 'Lead Teacher & Narrator',
-                defaultId: 'af_bella',
+                defaultId: ttsProvider === 'kokoro' ? 'af_bella' : 'Aoede',
                 accentColor: '#fb923c',
                 currentVoice: vSet.teacherVoice,
                 currentSpeed: vSet.teacherSpeed,
@@ -935,7 +975,7 @@ export default function EnglishShadowingStudio() {
                       🎙️ Voice & Pace Studio: Speaker A & Speaker B
                     </span>
                     <span style={{ fontSize: '11px', color: '#71717a' }}>
-                      (Includes Teacher)
+                      (Includes Teacher • {ttsProvider === 'kokoro' ? 'Kokoro TTS' : 'Gemini 3.8 TTS'})
                     </span>
                   </div>
                   <span style={{ fontSize: '11px', color: '#a1a1aa' }}>
@@ -1016,7 +1056,7 @@ export default function EnglishShadowingStudio() {
                               cursor: 'pointer'
                             }}
                           >
-                            {KOKORO_VOICE_OPTIONS.map((opt) => (
+                            {activeVoiceOptions.map((opt) => (
                               <option key={opt.id} value={opt.id}>
                                 {opt.id} — {opt.name} {opt.id === spk.defaultId ? '(Default)' : ''}
                               </option>

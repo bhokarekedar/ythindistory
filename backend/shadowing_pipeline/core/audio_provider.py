@@ -23,6 +23,21 @@ CACHE_DIR = PACKAGE_DIR / "assets" / "audio_cache"
 
 _KOKORO_PIPELINES: Dict[str, Any] = {}
 _WHISPER_MODEL: Any = None
+_GEMINI_TTS_SINGLETON: Any = None
+
+
+def get_gemini_tts_client(output_dir: str):
+    """Shared GeminiTTS instance so 3-key round-robin & rate-limit state persist across calls."""
+    global _GEMINI_TTS_SINGLETON
+    from core.tts import GeminiTTS
+    if _GEMINI_TTS_SINGLETON is None:
+        _GEMINI_TTS_SINGLETON = GeminiTTS(output_dir=output_dir)
+    else:
+        _GEMINI_TTS_SINGLETON.output_dir = output_dir
+        _GEMINI_TTS_SINGLETON._cache_dir = os.path.join(output_dir, ".tts_cache")
+        os.makedirs(output_dir, exist_ok=True)
+        os.makedirs(_GEMINI_TTS_SINGLETON._cache_dir, exist_ok=True)
+    return _GEMINI_TTS_SINGLETON
 
 
 def get_whisper_model():
@@ -82,10 +97,53 @@ def map_to_kokoro_voice(voice: str) -> Tuple[str, str]:
     return "af_bella", "a"
 
 
-def compute_audio_hash(text: str, voice: str, speed: float = 0.92) -> str:
-    """Deterministic hash for a sentence, voice, and speed."""
-    resolved_voice, lang = map_to_kokoro_voice(voice)
-    key = f"{resolved_voice}::{speed:.2f}::{text.strip()}"
+def get_tts_provider() -> str:
+    """Resolve active TTS provider from env or config.yaml ('gemini' default, 'kokoro' optional)."""
+    env_p = (os.getenv("TTS_PROVIDER") or "").strip().lower()
+    if env_p in ("gemini", "kokoro"):
+        return env_p
+    cfg_path = PACKAGE_DIR.parent / "config.yaml"
+    if cfg_path.exists():
+        try:
+            import yaml
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = yaml.safe_load(f) or {}
+            cfg_p = (cfg.get("tts", {}).get("provider") or "").strip().lower()
+            if cfg_p in ("gemini", "kokoro"):
+                return cfg_p
+        except Exception:
+            pass
+    return "gemini"
+
+
+def map_to_gemini_voice(voice: str) -> Tuple[str, str]:
+    """Map role/Kokoro/Gemini voice aliases to (gemini_voice_name, style)."""
+    teacher_style = "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace."
+    female_style = "Natural, breezy everyday conversational American English."
+    male_style = "Natural, friendly everyday conversational American English."
+
+    if not voice:
+        return "Aoede", teacher_style
+    v = voice.strip()
+    vl = v.lower()
+    if vl in ("teacher", "af_bella", "bella"):
+        return "Aoede", teacher_style
+    if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "aoede"):
+        return "Aoede", female_style
+    if vl in ("speaker_b", "male", "am_michael", "michael", "am_adam", "bm_george", "alex", "daniel", "achird"):
+        return "Achird", male_style
+    return v, female_style
+
+
+def compute_audio_hash(text: str, voice: str, speed: float = 0.92, provider: Optional[str] = None) -> str:
+    """Deterministic hash for a sentence, voice, speed, and provider."""
+    active_provider = provider or get_tts_provider()
+    if active_provider == "kokoro":
+        resolved_voice, _ = map_to_kokoro_voice(voice)
+        key = f"kokoro::{resolved_voice}::{speed:.2f}::{text.strip()}"
+    else:
+        resolved_voice, style = map_to_gemini_voice(voice)
+        key = f"gemini::{resolved_voice}::{style}::{speed:.2f}::{text.strip()}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
@@ -218,11 +276,44 @@ class AudioProvider:
             logging.error(f"Kokoro TTS generation error: {e}")
             return False
 
+    def _gemini_tts(self, text: str, voice: str, dst_wav: str, speed: float = 1.0) -> bool:
+        """Generate high-quality neural speech using Gemini TTS (default)."""
+        try:
+            import tempfile
+
+            gemini_voice, style = map_to_gemini_voice(voice)
+            print(f"  [Shadowing GeminiTTS] Synthesizing ({gemini_voice}, {speed:.2f}x): {text[:60]}...", flush=True)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tts = get_gemini_tts_client(tmpdir)
+                raw_wav = tts.generate_audio(1, text, style=style, voice_name=gemini_voice)
+                if abs(speed - 1.0) >= 0.02 and 0.5 <= speed <= 2.0:
+                    cmd = [
+                        "ffmpeg", "-y", "-i", raw_wav,
+                        "-filter:a", f"atempo={speed:.2f}",
+                        "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le",
+                        dst_wav,
+                    ]
+                    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                else:
+                    self._normalize_audio(raw_wav, dst_wav)
+            return True
+        except Exception as e:
+            import logging
+            logging.error(f"Gemini TTS generation error: {e}")
+            return False
+
     def _default_tts(self, text: str, voice: str, dst_wav: str, speed: float = 0.8):
-        """Built-in TTS: uses Kokoro neural TTS exclusively."""
-        success = self._kokoro_tts(text, voice, dst_wav, speed=speed)
+        """Built-in TTS: uses Gemini TTS by default, or Kokoro when TTS_PROVIDER=kokoro."""
+        provider = get_tts_provider()
+        if provider == "kokoro":
+            success = self._kokoro_tts(text, voice, dst_wav, speed=speed)
+            if not success:
+                raise RuntimeError(f"Kokoro TTS failed to generate audio for text: '{text}'")
+            return
+
+        success = self._gemini_tts(text, voice, dst_wav, speed=speed)
         if not success:
-            raise RuntimeError(f"Kokoro TTS failed to generate audio for text: '{text}'")
+            raise RuntimeError(f"Gemini TTS failed to generate audio for text: '{text}'")
 
     def _get_audio_duration(self, audio_path: str) -> float:
         """Extracts exact audio duration in seconds using ffprobe."""

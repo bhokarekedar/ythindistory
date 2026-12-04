@@ -24,7 +24,7 @@ gemini_tts:
   max_words_per_batch: 500
   voice_profiles:
     teacher:
-      voice: Erinome
+      voice: Aoede
       style: "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace."
     male:
       voice: Achird

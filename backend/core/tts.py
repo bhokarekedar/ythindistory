@@ -35,7 +35,7 @@ DEFAULT_MAX_WORDS_PER_CHUNK = 550
 
 DEFAULT_VOICE_PROFILES: Dict[str, Dict[str, str]] = {
     "teacher": {
-        "voice": "Erinome",
+        "voice": "Aoede",
         "style": "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace.",
     },
     "male": {
