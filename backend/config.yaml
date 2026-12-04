@@ -9,8 +9,29 @@ translation:
   batch_size: 20
 
 tts:
-  provider: kokoro
-  engine: kokoro
+  provider: gemini   # "gemini" (default) or "kokoro" (paused, intact)
+  engine: gemini
+
+gemini_tts:
+  model: gemini-3.8-flash-tts
+  fallback_model: gemini-3.8-flash-lite-tts
+  voice: Algenib     # Male, gravelly tone suited for suspense/thriller recaps
+  style: "Low, tense, chilling psychological thriller documentary narration. Measured pace, serious and grounded tone, subtle pauses before twists, never overly theatrical."
+  request_delay_seconds: 21
+  max_words_per_chunk: 550
+  batch_segments: true
+  max_segments_per_batch: 12
+  max_words_per_batch: 500
+  voice_profiles:
+    teacher:
+      voice: Erinome
+      style: "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace."
+    male:
+      voice: Achird
+      style: "Natural, friendly everyday conversational American English."
+    female:
+      voice: Aoede
+      style: "Natural, breezy everyday conversational American English."
 
 kokoro:
   voice: hf_alpha

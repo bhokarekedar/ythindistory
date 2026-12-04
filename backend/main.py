@@ -737,19 +737,37 @@ def execute_resume_pipeline(job_id: str, state: dict):
             config = {}
 
         # Step 5: TTS Generation from latest script on disk
-        tts_provider = config.get("tts", {}).get("provider", "gemini")
+        tts_provider = (
+            os.getenv("TTS_PROVIDER")
+            or config.get("tts", {}).get("provider")
+            or "gemini"
+        ).strip().lower()
         job_status[job_id] = f"Generating {target_lang.capitalize()} voice via {tts_provider.capitalize()}..."
         print(f"\n[JOB {job_id}] Step 5: Generating {target_lang.capitalize()} Voice via {tts_provider.capitalize()}...")
 
         if tts_provider == "kokoro":
             default_voice = "hf_alpha" if target_lang == "hindi" else "af_heart"
-            speaker = default_voice 
+            speaker = config.get("kokoro", {}).get("voice", default_voice)
             lang_code_char = 'h' if target_lang == "hindi" else 'a'
             tts = KokoroTTS(output_dir=f"{job_dir}/segments", voice_name=speaker, lang_code=lang_code_char)
         else:
-            speaker = config.get("gemini_tts", {}).get("voice", "Zephyr")
-            model = config.get("gemini_tts", {}).get("model", "gemini-3.1-flash-tts-preview")
-            tts = GeminiTTS(output_dir=f"{job_dir}/segments", voice_name=speaker, model=model)
+            gemini_cfg = config.get("gemini_tts", {})
+            speaker = gemini_cfg.get("voice")
+            model = gemini_cfg.get("model")
+            fallback_model = gemini_cfg.get("fallback_model")
+            style = gemini_cfg.get("style")
+            request_delay = gemini_cfg.get("request_delay_seconds")
+            max_words = gemini_cfg.get("max_words_per_chunk", 550)
+            tts = GeminiTTS(
+                output_dir=f"{job_dir}/segments",
+                voice_name=speaker,
+                model=model,
+                fallback_model=fallback_model,
+                style=style,
+                voice_profiles=gemini_cfg.get("voice_profiles"),
+                request_delay_seconds=request_delay,
+                max_words_per_chunk=max_words,
+            )
 
         sync = AudioSynchronizer(
             max_speed_change=config.get("sync", {}).get("max_speed_change", 0.15),
@@ -780,6 +798,26 @@ def execute_resume_pipeline(job_id: str, state: dict):
         aligned_audio_segments = []
         cur_audio_cursor = 0.0
 
+        # Pre-generate batched Gemini TTS audio (~500 words / up to 12 segments per call)
+        # to stay within free-tier RPD while using 3-key round-robin (~9 RPM).
+        if isinstance(tts, GeminiTTS) and config.get("gemini_tts", {}).get("batch_segments", True):
+            batch_items = []
+            for seg in segments:
+                raw_t = (seg.get("spoken_text") or seg.get(target_lang) or seg.get("text") or "").strip()
+                if not raw_t or raw_t.lower() in ["translation/rewrite failed", "error", "failed", "[skip_promo]", "skip_promo"]:
+                    continue
+                sanitized_t = StoryTranslator.sanitize_segment_text(raw_t, target_language=target_lang)
+                seg_style = (seg.get("tts_style") or seg.get("mood") or "").strip() or None
+                seg_role = (seg.get("speaker") or seg.get("role") or "").strip() or None
+                batch_items.append((seg["id"], sanitized_t, seg_style, seg_role))
+            if batch_items:
+                gemini_cfg = config.get("gemini_tts", {})
+                tts.generate_batch_audio(
+                    batch_items,
+                    max_segments_per_batch=gemini_cfg.get("max_segments_per_batch", 12),
+                    max_words_per_batch=gemini_cfg.get("max_words_per_batch", 500),
+                )
+
         for i, seg in enumerate(segments):
             text = (seg.get("spoken_text") or seg.get(target_lang) or seg.get("text") or "").strip()
             if not text or text.lower() in ["translation/rewrite failed", "error", "failed", "[skip_promo]", "skip_promo"]:
@@ -791,7 +829,12 @@ def execute_resume_pipeline(job_id: str, state: dict):
             
             if not os.path.exists(audio_path):
                 print(f"  [TTS] Generating Audio for Segment {seg['id']} ({i+1}/{len(segments)})...")
-                tts.generate_audio(seg["id"], text)
+                if isinstance(tts, GeminiTTS):
+                    seg_style = (seg.get("tts_style") or seg.get("mood") or "").strip() or None
+                    seg_role = (seg.get("speaker") or seg.get("role") or "").strip() or None
+                    tts.generate_audio(seg["id"], text, style=seg_style, role=seg_role)
+                else:
+                    tts.generate_audio(seg["id"], text)
 
             # Option 1: Zero-drift real audio timing directly from the generated TTS WAV file!
             real_dur = 0.0

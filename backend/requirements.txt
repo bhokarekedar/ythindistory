@@ -10,6 +10,7 @@ python-dotenv
 groq
 httpx
 google-cloud-texttospeech
+google-genai
 kokoro
 soundfile
 chat-downloader
