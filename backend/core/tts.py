@@ -32,24 +32,34 @@ DEFAULT_STYLE = (
 )
 DEFAULT_REQUEST_DELAY_SECONDS = 21.0  # ~3 RPM per key -> ~9 RPM across 3 keys
 DEFAULT_MAX_WORDS_PER_CHUNK = 550
-ANTI_WHISPER_GUARD = (
+DEFAULT_TEACHER_VOICE = "Despina"  # Switchable single constant (e.g. "Despina", "Sulafat", "Erinome")
+DEFAULT_SPEAKER_A_VOICE = "Aoede"
+DEFAULT_SPEAKER_B_VOICE = "Charon"
+DEFAULT_TEACHER_TEMPERATURE = 0.35
+DEFAULT_LANGUAGE_CODE = "en-US"
+
+TEACHER_TTS_GUARD = (
     "Speak in a neutral General American English accent with a pleasant, smooth, "
     "easy-to-understand teaching voice at steady normal volume. "
     "Articulate words clearly for English learners. Never whisper or trail off."
 )
-TEACHER_TTS_GUARD = ANTI_WHISPER_GUARD
+DIALOGUE_TTS_GUARD = (
+    "Speak in a neutral General American English accent with a full, clear studio voice "
+    "at steady volume. Articulate words cleanly and never whisper or mumble."
+)
+ANTI_WHISPER_GUARD = TEACHER_TTS_GUARD
 
 DEFAULT_VOICE_PROFILES: Dict[str, Dict[str, str]] = {
     "teacher": {
-        "voice": "Despina",
+        "voice": DEFAULT_TEACHER_VOICE,
         "style": "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace.",
     },
     "male": {
-        "voice": "Charon",
+        "voice": DEFAULT_SPEAKER_B_VOICE,
         "style": "Natural, friendly everyday conversational American English.",
     },
     "female": {
-        "voice": "Despina",
+        "voice": DEFAULT_SPEAKER_A_VOICE,
         "style": "Natural, breezy everyday conversational American English.",
     },
 }
@@ -189,8 +199,10 @@ class GeminiTTS:
         model_name: Optional[str] = None,
         voice_name: Optional[str] = None,
         speaker_map: Optional[Dict[str, Dict[str, str]]] = None,
+        temperature: Optional[float] = None,
+        language_code: str = DEFAULT_LANGUAGE_CODE,
     ) -> str:
-        """Computes SHA-256 cache key over (text, voice/speaker_map, style, model_name)."""
+        """Computes SHA-256 cache key over (text, voice/speaker_map, style, model_name, temperature, language_code)."""
         payload = json.dumps(
             {
                 "text": text,
@@ -198,6 +210,8 @@ class GeminiTTS:
                 "speaker_map": speaker_map,
                 "style": style,
                 "model_name": model_name or self.model,
+                "temperature": temperature,
+                "language_code": language_code,
             },
             sort_keys=True,
             ensure_ascii=False,
@@ -366,11 +380,13 @@ class GeminiTTS:
         style: str,
         voice_name: Optional[str] = None,
         speaker_voices: Optional[Dict[str, str]] = None,
+        temperature: Optional[float] = None,
+        language_code: str = DEFAULT_LANGUAGE_CODE,
     ) -> types.GenerateContentConfig:
         """
-        Builds GenerateContentConfig keeping `style` separated in `system_instruction`
-        so stage directions are never mixed into the spoken `contents` transcript.
-        Supports both single-speaker (`voice_name`) and 2-speaker (`speaker_voices`).
+        Builds GenerateContentConfig for Gemini TTS.
+        Supports both single-speaker (`voice_name`) and 2-speaker (`speaker_voices`),
+        with optional `temperature` (e.g. 0.35 for teacher narration) and `language_code`.
         """
         if speaker_voices:
             speaker_configs = [
@@ -383,23 +399,28 @@ class GeminiTTS:
                 for spk_name, v_name in speaker_voices.items()
             ]
             speech_cfg = types.SpeechConfig(
+                language_code=language_code,
                 multi_speaker_voice_config=types.MultiSpeakerVoiceConfig(
                     speaker_voice_configs=speaker_configs
-                )
+                ),
             )
         else:
             speech_cfg = types.SpeechConfig(
+                language_code=language_code,
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
                         voice_name=voice_name or self.voice_name
                     )
-                )
+                ),
             )
 
-        return types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=speech_cfg,
-        )
+        cfg_kwargs: Dict[str, object] = {
+            "response_modalities": ["AUDIO"],
+            "speech_config": speech_cfg,
+        }
+        if temperature is not None:
+            cfg_kwargs["temperature"] = float(temperature)
+        return types.GenerateContentConfig(**cfg_kwargs)
 
     def _synthesize_chunk(
         self,
@@ -407,6 +428,8 @@ class GeminiTTS:
         style: Optional[str] = None,
         voice_name: Optional[str] = None,
         speaker_voices: Optional[Dict[str, str]] = None,
+        temperature: Optional[float] = None,
+        language_code: str = DEFAULT_LANGUAGE_CODE,
     ) -> Tuple[bytes, str]:
         """
         Calls Gemini TTS for a single chunk using round-robin across all API keys
@@ -414,21 +437,17 @@ class GeminiTTS:
           1. Primary model (`gemini-3.8-flash-tts`) round-robin across all keys
           2. Fallback model (`gemini-3.8-flash-lite-tts`) round-robin across all keys
 
-        `text` is sent strictly as the verbatim narration script; `style` is passed
-        separately via `system_instruction`.
+        `text` is sent strictly as the verbatim narration script.
         """
         effective_style = (style or self.style).strip()
         if "never whisper" not in effective_style.lower():
-            effective_style = f"{ANTI_WHISPER_GUARD} {effective_style}".strip()
-        interactions_gen_cfg = self._build_interactions_generation_config(
-            effective_style,
-            voice_name=voice_name,
-            speaker_voices=speaker_voices,
-        )
+            effective_style = f"{TEACHER_TTS_GUARD} {effective_style}".strip()
         config = self._build_generate_config(
             effective_style,
             voice_name=voice_name,
             speaker_voices=speaker_voices,
+            temperature=temperature,
+            language_code=language_code,
         )
 
         models_to_try = [self.model]
@@ -524,6 +543,8 @@ class GeminiTTS:
         style: Optional[str] = None,
         role: Optional[str] = None,
         voice_name: Optional[str] = None,
+        temperature: Optional[float] = None,
+        language_code: str = DEFAULT_LANGUAGE_CODE,
     ) -> str:
         """
         Generates TTS audio for one segment using Gemini TTS.
@@ -531,8 +552,14 @@ class GeminiTTS:
         """
         output_path = os.path.join(self.output_dir, f"{segment_id:04d}.wav")
         text = self._clean_text(text)
+        norm_role = self.normalize_role(role)
         effective_voice, effective_style = self.resolve_role(
-            role, override_voice=voice_name, override_style=style
+            norm_role, override_voice=voice_name, override_style=style
+        )
+        effective_temp = (
+            DEFAULT_TEACHER_TEMPERATURE
+            if (temperature is None and norm_role == "teacher")
+            else temperature
         )
 
         if not text.strip():
@@ -542,7 +569,12 @@ class GeminiTTS:
             return output_path
 
         cache_hash = self._compute_cache_hash(
-            text, effective_style, self.model, voice_name=effective_voice
+            text,
+            effective_style,
+            self.model,
+            voice_name=effective_voice,
+            temperature=effective_temp,
+            language_code=language_code,
         )
         cached_wav = self._get_cached_wav(cache_hash)
         if cached_wav:
@@ -553,7 +585,11 @@ class GeminiTTS:
 
         if len(chunks) == 1:
             audio_bytes, mime_type = self._synthesize_chunk(
-                chunks[0], style=effective_style, voice_name=effective_voice
+                chunks[0],
+                style=effective_style,
+                voice_name=effective_voice,
+                temperature=effective_temp,
+                language_code=language_code,
             )
             if "wav" in mime_type:
                 with open(output_path, "wb") as f:
@@ -567,7 +603,11 @@ class GeminiTTS:
         for idx, chunk in enumerate(chunks):
             print(f"  [GeminiTTS] Synthesizing chunk {idx + 1}/{len(chunks)} for segment {segment_id}...")
             audio_bytes, mime_type = self._synthesize_chunk(
-                chunk, style=effective_style, voice_name=effective_voice
+                chunk,
+                style=effective_style,
+                voice_name=effective_voice,
+                temperature=effective_temp,
+                language_code=language_code,
             )
             combined_pcm.extend(self._to_pcm_bytes(audio_bytes, mime_type))
 

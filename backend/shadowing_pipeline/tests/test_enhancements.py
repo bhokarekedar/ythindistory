@@ -1146,7 +1146,7 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
         from shadowing_pipeline.core.timeline import TimelineBuilder
 
         self.assertEqual(map_to_gemini_voice("teacher")[0], "Despina")
-        self.assertEqual(map_to_gemini_voice("speaker_a")[0], "Despina")
+        self.assertEqual(map_to_gemini_voice("speaker_a")[0], "Aoede")
         self.assertEqual(map_to_gemini_voice("speaker_b")[0], "Charon")
         self.assertEqual(map_to_gemini_voice("am_michael")[0], "Charon")
         self.assertEqual(map_to_gemini_voice("Alex")[0], "Charon")
@@ -1154,25 +1154,36 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
         builder = TimelineBuilder(MockAudioProvider())
         builder.voices_config = {
             "teacher": {"voice_id": "Despina", "speed": 0.8},
-            "speaker_a": {"voice_id": "Despina", "speed": 0.8},
+            "speaker_a": {"voice_id": "Aoede", "speed": 0.8},
             "speaker_b": {"voice_id": "Charon", "speed": 0.85},
         }
         self.assertEqual(builder.resolve_voice_info("Alex", "speaker_b"), ("Charon", 0.85))
-        self.assertEqual(builder.resolve_voice_info("Emma", "speaker_a"), ("Despina", 0.8))
+        self.assertEqual(builder.resolve_voice_info("Emma", "speaker_a"), ("Aoede", 0.8))
         self.assertEqual(builder.resolve_voice_info("Puck", "speaker_b"), ("Puck", 0.85))
 
     def test_recall_prompt_10_segment_reel_and_anti_whisper(self):
         """Verify 10-segment ReelScript with recall_prompt, 3-phase timeline, hidden speaker_b, and anti-whisper style."""
-        from shadowing_pipeline.core.audio_provider import ANTI_WHISPER_GUARD, build_gemini_style
+        from shadowing_pipeline.core.audio_provider import (
+            DIALOGUE_TTS_GUARD,
+            TEACHER_TTS_GUARD,
+            build_gemini_style,
+        )
         from shadowing_pipeline.core.reels_schema import parse_and_validate_reel_script
         from shadowing_pipeline.core.timeline import TimelineBuilder
 
-        style_out = build_gemini_style(
+        style_dialogue = build_gemini_style(
             "Natural, friendly everyday conversational American English.",
             tts_style="Full clear voice, crisp everyday articulation, medium learning pace, steady volume",
+            is_teacher=False,
         )
-        self.assertIn(ANTI_WHISPER_GUARD, style_out)
-        self.assertIn("Full clear voice", style_out)
+        self.assertIn(DIALOGUE_TTS_GUARD, style_dialogue)
+        self.assertIn("Full clear voice", style_dialogue)
+
+        style_teacher = build_gemini_style(
+            "Warm, clear, encouraging English teacher.",
+            is_teacher=True,
+        )
+        self.assertIn(TEACHER_TTS_GUARD, style_teacher)
 
         reel_payload = {
             "title": "Road Trip Recall Practice",
@@ -1225,6 +1236,82 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
         self.assertAlmostEqual(p2.duration, 3.94, places=2)
         self.assertEqual(p3.text, "I bet. What was the best part?")
         self.assertAlmostEqual(p2.start_time - p1.end_time, 0.3, places=2)
+
+    def test_long_form_recall_prompt_chapters_srt_and_visual(self):
+        """Verify long-form 16:9 recall_prompt schema, shadow count exclusion, chapters shift, SRT, and 16:9 frame rendering."""
+        import tempfile
+        from shadowing_pipeline.core.exporters import build_chapters_list, export_srt
+        from shadowing_pipeline.core.schema import parse_and_validate_script
+        from shadowing_pipeline.core.timeline import TimelineBuilder
+        from shadowing_pipeline.core.validator import validate_script_content
+        from shadowing_pipeline.core.visual_engine import VisualEngine
+
+        long_script = {
+            "title": "Long Form Recall Test",
+            "segments": [
+                {"id": "hook_01", "type": "narration", "text": "Welcome to today's lesson."},
+                {"id": "p1_title", "type": "section_title", "chapter": True, "text": "Part 1: Coastal Road Trip", "spoken": "Part one. Coastal road trip."},
+                {"id": "p1_s1", "type": "shadow", "text": "We drove along the coast.", "repeat": 2, "stress": ["coast"]},
+                {"id": "p1_sp1", "type": "shadow_pair", "repeat": 2, "lines": [
+                    {"voice": "speaker_a", "text": "How was the drive?", "stress": ["drive"]},
+                    {"voice": "speaker_b", "text": "It was super relaxing.", "stress": ["relaxing"]},
+                ]},
+                {"id": "p1_d1", "type": "dialogue", "lines": [
+                    {"voice": "speaker_a", "text": "Did you stop anywhere?", "stress": ["stop"]},
+                    {"voice": "speaker_b", "text": "Yes, at a small beach town.", "stress": ["beach"]},
+                ]},
+                {
+                    "id": "p1_recall_01",
+                    "type": "recall_prompt",
+                    "tts_style": "Full clear voice, crisp everyday articulation, medium learning pace, steady volume",
+                    "lines": [
+                        {"voice": "speaker_a", "text": "We just got back from a road trip up the coast.", "stress": ["road", "coast"]},
+                        {"voice": "speaker_b", "text": "I bet. What was the best part?", "stress": ["best", "part"]},
+                    ],
+                },
+                {"id": "p2_title", "type": "section_title", "chapter": True, "text": "Part 2: Hotel Check-In", "spoken": "Part two. Hotel check in."},
+                {"id": "final_free_01", "type": "free_answer", "text": "Where would you like to travel next?"},
+                {"id": "outro_01", "type": "narration", "text": "Great work today!"},
+                {"id": "outro_02", "type": "narration", "text": "See you next time."},
+            ],
+        }
+
+        report = validate_script_content(long_script)
+        self.assertTrue(report.is_valid, report.errors)
+        # Only p1_s1 (1) + p1_sp1 (2) = 3 shadow lines; recall_prompt lines must NOT be counted
+        self.assertEqual(report.stats["shadow_lines"], 3)
+
+        parsed = parse_and_validate_script(long_script, require_youtube=False)
+        builder = TimelineBuilder(MockAudioProvider())
+        events = builder.build_timeline(parsed, preview=False)
+
+        recall_evs = [e for e in events if e.segment_id.startswith("p1_recall_01")]
+        self.assertEqual(len(recall_evs), 3)
+        p1, p2, p3 = recall_evs
+        self.assertEqual(p1.badge_text, "QUICK TEST")
+        self.assertEqual(p2.badge_text, "YOUR TURN — ANSWER OUT LOUD")
+        self.assertEqual(p3.badge_text, "MODEL ANSWER")
+        self.assertAlmostEqual(p2.start_time - p1.end_time, 0.3, places=2)
+
+        # Chapters must only contain Part 1 and Part 2 (never recall_prompt), and Part 2 starts after p3 + 0.6s
+        chapters, _ = build_chapters_list(builder.chapters, total_duration=events[-1].end_time)
+        self.assertEqual([c["title"] for c in chapters], ["Intro", "Part 1: Coastal Road Trip", "Part 2: Hotel Check-In"])
+        p2_ev = next(e for e in events if e.segment_id == "p2_title")
+        self.assertGreaterEqual(p2_ev.start_time, p3.end_time + 0.6 - 0.01)
+
+        # SRT must never leak speaker_b text during Phase 2
+        with tempfile.TemporaryDirectory() as td:
+            srt_path = f"{td}/test.srt"
+            export_srt(events, srt_path)
+            with open(srt_path, encoding="utf-8") as f:
+                srt_text = f.read()
+            self.assertIn("[Your Turn — Answer Out Loud]: We just got back from a road trip up the coast.", srt_text)
+
+        # 16:9 VisualEngine renders all 3 phases cleanly
+        ve = VisualEngine()
+        for ev, is_spk in ((p1, True), (p2, False), (p3, True)):
+            img = ve.render_frame(ev, 0.2, np.zeros(52, dtype=np.float32), is_speech=is_spk)
+            self.assertEqual(img.size, (1920, 1080))
 
 
 if __name__ == "__main__":

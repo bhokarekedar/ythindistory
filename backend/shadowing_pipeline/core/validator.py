@@ -166,7 +166,9 @@ def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> Va
     allowed_voices = {
         "teacher", "speaker_a", "speaker_b",
         "af_heart", "af_bella", "af_nicole", "af_sarah", "bf_emma",
-        "am_adam", "am_michael", "bm_george", "bm_lewis"
+        "am_adam", "am_michael", "bm_george", "bm_lewis",
+        "despina", "aoede", "zephyr", "erinome", "sulafat", "kore",
+        "charon", "iapetus", "schedar", "puck", "algenib",
     }
 
     for idx, seg in enumerate(segments):
@@ -218,7 +220,8 @@ def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> Va
                     if not isinstance(line, dict):
                         errors.append(f"{seg_type} '{seg_id or idx}' line {l_idx} must be an object.")
                         continue
-                    shadow_line_count += 1
+                    if seg_type == "shadow_pair":
+                        shadow_line_count += 1
                     l_text = (line.get("text") or "").strip()
                     l_spoken = line.get("spoken")
                     if not l_text:

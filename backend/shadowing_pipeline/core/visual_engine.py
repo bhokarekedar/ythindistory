@@ -551,7 +551,17 @@ class VisualEngine:
         ct_cfg = self.config.get("timing", {}).get("countdown_timer", {})
         timer_enabled = ct_cfg.get("enabled", True)
 
-        if is_speech:
+        sub_type = getattr(event, "sub_type", "") or ""
+        if sub_type == "recall_prompt_listen":
+            main_label = "QUICK SPEAKING TEST"
+            badge_bg = (37, 99, 235)
+        elif sub_type == "recall_user_turn":
+            main_label = "YOUR TURN — ANSWER OUT LOUD"
+            badge_bg = (235, 85, 25)
+        elif sub_type == "recall_model_answer":
+            main_label = "MODEL ANSWER"
+            badge_bg = (22, 163, 74)
+        elif is_speech:
             main_label = "Listen"
             badge_bg = tuple(self.theme["badges"]["listen"]["bg_color"])
         else:
@@ -580,11 +590,14 @@ class VisualEngine:
         card_x1 = int(self.width * self.theme["layout"]["text_area_width_ratio"]) + 20
         card_y1 = card_y0 + layout["total_height"] + 40
 
+        is_recall_dimmed = sub_type == "recall_user_turn"
+        card_fill = (255, 255, 255, 145) if is_recall_dimmed else tuple(self.theme["colors"]["card_bg"])
+        card_outline = (255, 255, 255, 190) if is_recall_dimmed else tuple(self.theme["colors"]["card_outline"])
         draw.rounded_rectangle(
             [card_x0, card_y0, card_x1, card_y1],
             radius=24,
-            fill=tuple(self.theme["colors"]["card_bg"]),
-            outline=tuple(self.theme["colors"]["card_outline"]),
+            fill=card_fill,
+            outline=card_outline,
             width=2,
         )
 
@@ -717,9 +730,11 @@ class VisualEngine:
                 is_stress = clean_w in stress_clean_set
 
                 if not is_speech:
-                    # In "Your Turn" pause: all words are clear and readable
-                    # Stress words remain highlighted in stress_color
-                    col = stress_col if is_stress else normal_col
+                    # In "Your Turn" pause: all words are clear and readable (slightly dimmed for recall_user_turn reference)
+                    if is_recall_dimmed:
+                        col = (195, 120, 55) if is_stress else (85, 75, 70)
+                    else:
+                        col = stress_col if is_stress else normal_col
                     draw.text((wx, wy), w_str, font=self.font_main, fill=col)
                 else:
                     if global_w_idx == active_word_idx:
@@ -797,8 +812,13 @@ class VisualEngine:
                     fill=fill_col + (240,),
                 )
 
-            # Countdown labels: "Your turn" / "Answer in your own words" and remaining seconds
-            bar_lbl = "Answer in your own words" if "Answer" in main_label else "Your turn"
+            # Countdown labels: "Your turn" / "Answer in your own words" / "YOUR TURN — ANSWER OUT LOUD"
+            if sub_type == "recall_user_turn":
+                bar_lbl = "YOUR TURN — ANSWER OUT LOUD"
+            elif "Answer" in main_label:
+                bar_lbl = "Answer in your own words"
+            else:
+                bar_lbl = "Your turn"
             draw.text(
                 (px + 4, py - 28),
                 bar_lbl.upper(),

@@ -211,13 +211,18 @@ class TimelineBuilder:
         return target_role, 0.92
 
     def _get_audio(
-        self, spoken_text: str, voice: str, speed: float, tts_style: Optional[str] = None
+        self,
+        spoken_text: str,
+        voice: str,
+        speed: float,
+        tts_style: Optional[str] = None,
+        is_teacher: bool = False,
     ) -> Tuple[str, List[Dict], float]:
-        """Calls audio_provider.get_audio_and_transcription, passing tts_style when supported."""
-        if tts_style:
+        """Calls audio_provider.get_audio_and_transcription, passing tts_style/is_teacher when supported."""
+        if tts_style or is_teacher:
             try:
                 return self.audio_provider.get_audio_and_transcription(
-                    spoken_text, voice=voice, speed=speed, tts_style=tts_style
+                    spoken_text, voice=voice, speed=speed, tts_style=tts_style, is_teacher=is_teacher
                 )
             except TypeError:
                 pass
@@ -370,8 +375,12 @@ class TimelineBuilder:
                     spoken_raw = (segment.spoken if len(chunks) == 1 else chunk_text) or chunk_text
                     spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
 
-                    audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
-                        spoken_text, voice=voice_id, speed=base_speed
+                    audio_path, raw_timings, dur = self._get_audio(
+                        spoken_text,
+                        voice=voice_id,
+                        speed=base_speed,
+                        tts_style=getattr(segment, "tts_style", None),
+                        is_teacher=True,
                     )
                     aligned_words = align_script_words(chunk_text, raw_timings, dur)
 
@@ -713,7 +722,7 @@ class TimelineBuilder:
                 spoken_b_raw = line_b.spoken.strip() if line_b.spoken else disp_b
                 spoken_b = apply_pronunciation(spoken_b_raw, self.pronunciation_dict)
                 b_word_count = len(spoken_b.split())
-                pause_dur = round(max(3.0, min(4.5, b_word_count * 0.42 + 1.0)), 3)
+                pause_dur = round(max(3.0, min(4.5, b_word_count * 0.42 + 1.0)), 2)
 
                 ev_p2 = TimelineEvent(
                     event_id=event_id,
@@ -773,7 +782,7 @@ class TimelineBuilder:
                     word_timings=b_timings,
                 )
                 events.append(ev_p3)
-                current_time += dur_b + 0.5
+                current_time += dur_b + 0.6
                 event_id += 1
 
             # -----------------------------------------------------------------
@@ -857,8 +866,12 @@ class TimelineBuilder:
                     spoken_text = apply_pronunciation(spoken_raw, self.pronunciation_dict)
                     stress = getattr(segment, "stress", None)
 
-                    audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
-                        spoken_text, voice=voice_id, speed=base_speed
+                    audio_path, raw_timings, dur = self._get_audio(
+                        spoken_text,
+                        voice=voice_id,
+                        speed=base_speed,
+                        tts_style=getattr(segment, "tts_style", None),
+                        is_teacher=True,
                     )
                     aligned_words = align_script_words(display_text, raw_timings, dur)
 
@@ -900,8 +913,12 @@ class TimelineBuilder:
                 part_lbl = active_part_label
                 stress = getattr(segment, "stress", None)
 
-                audio_path, raw_timings, dur = self.audio_provider.get_audio_and_transcription(
-                    spoken_text, voice=voice_id, speed=base_speed
+                audio_path, raw_timings, dur = self._get_audio(
+                    spoken_text,
+                    voice=voice_id,
+                    speed=base_speed,
+                    tts_style=getattr(segment, "tts_style", None),
+                    is_teacher=True,
                 )
                 aligned_words = align_script_words(display_text, raw_timings, dur)
                 pause_dur = self.calc_free_answer_pause(dur)

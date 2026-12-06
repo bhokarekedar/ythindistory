@@ -217,6 +217,8 @@ def export_srt(events: List[TimelineEvent], output_srt_path: str):
 
         if ev.sub_type == "section_title":
             caption = f"--- {ev.text.upper()} ---"
+        elif ev.sub_type == "recall_user_turn":
+            caption = f"[Your Turn — Answer Out Loud]: {ev.text}"
         elif ev.type == "silence":
             rep = f" ({ev.repeat_index}/{ev.repeat_total})" if ev.repeat_index else ""
             caption = f"[Your Turn{rep}]: {ev.text}"

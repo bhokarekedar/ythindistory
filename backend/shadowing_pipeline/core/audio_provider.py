@@ -116,6 +116,13 @@ def get_tts_provider() -> str:
     return "gemini"
 
 
+DEFAULT_TEACHER_VOICE = "Despina"  # Switchable single constant (e.g. "Despina", "Sulafat", "Erinome")
+DEFAULT_SPEAKER_A_VOICE = "Aoede"
+DEFAULT_SPEAKER_B_VOICE = "Charon"
+DEFAULT_TEACHER_TEMPERATURE = 0.35
+DEFAULT_LANGUAGE_CODE = "en-US"
+
+
 def map_to_gemini_voice(voice: str) -> Tuple[str, str]:
     """Map role/Kokoro/Gemini voice aliases to (gemini_voice_name, style)."""
     teacher_style = "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace."
@@ -123,36 +130,42 @@ def map_to_gemini_voice(voice: str) -> Tuple[str, str]:
     male_style = "Natural, friendly everyday conversational American English."
 
     if not voice:
-        return "Despina", teacher_style
+        return DEFAULT_TEACHER_VOICE, teacher_style
     v = voice.strip()
     vl = v.lower()
-    if vl in ("teacher", "af_bella", "bella"):
-        return "Despina", teacher_style
-    if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "despina"):
-        return "Despina", female_style
-    if vl in ("speaker_b", "male", "am_michael", "michael", "am_adam", "bm_george", "alex", "daniel", "charon"):
-        return "Charon", male_style
+    if vl in ("teacher", "af_bella", "bella", "despina", "sulafat"):
+        return (v if vl in ("despina", "sulafat") else DEFAULT_TEACHER_VOICE), teacher_style
+    if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "aoede", "zephyr"):
+        return (v if vl in ("aoede", "zephyr") else DEFAULT_SPEAKER_A_VOICE), female_style
+    if vl in ("speaker_b", "male", "am_michael", "michael", "am_adam", "bm_george", "alex", "daniel", "charon", "iapetus", "schedar"):
+        return (v if vl in ("charon", "iapetus", "schedar") else DEFAULT_SPEAKER_B_VOICE), male_style
     if vl in ("algenib", "puck", "fenrir", "orus"):
         return v, male_style
-    if vl in ("aoede", "achird", "erinome", "kore", "zephyr"):
+    if vl in ("achird", "erinome", "kore"):
         return v, female_style
     return v, female_style
 
 
-ANTI_WHISPER_GUARD = (
+TEACHER_TTS_GUARD = (
     "Speak in a neutral General American English accent with a pleasant, smooth, "
     "easy-to-understand teaching voice at steady normal volume. "
     "Articulate words clearly for English learners. Never whisper or trail off."
 )
-TEACHER_TTS_GUARD = ANTI_WHISPER_GUARD
+DIALOGUE_TTS_GUARD = (
+    "Speak in a neutral General American English accent with a full, clear studio voice "
+    "at steady volume. Articulate words cleanly and never whisper or mumble."
+)
+ANTI_WHISPER_GUARD = TEACHER_TTS_GUARD
 
 
-def build_gemini_style(base_style: str, tts_style: Optional[str] = None) -> str:
-    """Combines permanent anti-whisper guard with optional segment tts_style and role base_style."""
+def build_gemini_style(
+    base_style: str, tts_style: Optional[str] = None, is_teacher: bool = False
+) -> str:
+    """Combines neutral-American steady-volume guard with optional segment tts_style and role base_style."""
     parts: List[str] = []
     combined_check = f"{tts_style or ''} {base_style or ''}".lower()
     if "never whisper" not in combined_check:
-        parts.append(ANTI_WHISPER_GUARD)
+        parts.append(TEACHER_TTS_GUARD if is_teacher else DIALOGUE_TTS_GUARD)
     if tts_style and tts_style.strip():
         parts.append(tts_style.strip())
     if base_style and base_style.strip():
@@ -166,6 +179,7 @@ def compute_audio_hash(
     speed: float = 0.92,
     provider: Optional[str] = None,
     tts_style: Optional[str] = None,
+    is_teacher: bool = False,
 ) -> str:
     """Deterministic hash for a sentence, voice, speed, style, and provider."""
     active_provider = provider or get_tts_provider()
@@ -174,8 +188,9 @@ def compute_audio_hash(
         key = f"kokoro::{resolved_voice}::{speed:.2f}::{text.strip()}"
     else:
         resolved_voice, style = map_to_gemini_voice(voice)
-        full_style = build_gemini_style(style, tts_style=tts_style)
-        key = f"gemini::{resolved_voice}::{full_style}::{speed:.2f}::{text.strip()}"
+        full_style = build_gemini_style(style, tts_style=tts_style, is_teacher=is_teacher)
+        temp = DEFAULT_TEACHER_TEMPERATURE if is_teacher else None
+        key = f"gemini::{resolved_voice}::{full_style}::{temp}::{DEFAULT_LANGUAGE_CODE}::{speed:.2f}::{text.strip()}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
@@ -194,7 +209,12 @@ class AudioProvider:
         self.custom_transcribe = custom_transcribe
 
     def get_audio_and_transcription(
-        self, text: str, voice: str = "af_heart", speed: float = 0.8, tts_style: Optional[str] = None
+        self,
+        text: str,
+        voice: str = "af_heart",
+        speed: float = 0.8,
+        tts_style: Optional[str] = None,
+        is_teacher: bool = False,
     ) -> Tuple[str, List[Dict], float]:
         """Returns (audio_path, word_timings, duration_seconds).
 
@@ -202,7 +222,7 @@ class AudioProvider:
         word_timings: list of {"word": str, "start": float, "end": float}
         """
         text = text.strip()
-        h = compute_audio_hash(text, voice, speed, tts_style=tts_style)
+        h = compute_audio_hash(text, voice, speed, tts_style=tts_style, is_teacher=is_teacher)
         cached_wav = self.cache_dir / f"{h}.wav"
         cached_meta = self.cache_dir / f"{h}.json"
 
@@ -220,7 +240,9 @@ class AudioProvider:
             # Ensure standard WAV format (44100Hz, mono, 16-bit PCM)
             self._normalize_audio(raw_audio_path, str(cached_wav))
         else:
-            self._default_tts(text, voice, str(cached_wav), speed=speed, tts_style=tts_style)
+            self._default_tts(
+                text, voice, str(cached_wav), speed=speed, tts_style=tts_style, is_teacher=is_teacher
+            )
 
         duration = self._get_audio_duration(str(cached_wav))
 
@@ -309,18 +331,32 @@ class AudioProvider:
             return False
 
     def _gemini_tts(
-        self, text: str, voice: str, dst_wav: str, speed: float = 1.0, tts_style: Optional[str] = None
+        self,
+        text: str,
+        voice: str,
+        dst_wav: str,
+        speed: float = 1.0,
+        tts_style: Optional[str] = None,
+        is_teacher: bool = False,
     ) -> bool:
         """Generate high-quality neural speech using Gemini TTS (default)."""
         try:
             import tempfile
 
             gemini_voice, base_style = map_to_gemini_voice(voice)
-            style = build_gemini_style(base_style, tts_style=tts_style)
+            style = build_gemini_style(base_style, tts_style=tts_style, is_teacher=is_teacher)
+            temp = DEFAULT_TEACHER_TEMPERATURE if is_teacher else None
             print(f"  [Shadowing GeminiTTS] Synthesizing ({gemini_voice}, {speed:.2f}x): {text[:60]}...", flush=True)
             with tempfile.TemporaryDirectory() as tmpdir:
                 tts = get_gemini_tts_client(tmpdir)
-                raw_wav = tts.generate_audio(1, text, style=style, voice_name=gemini_voice)
+                raw_wav = tts.generate_audio(
+                    1,
+                    text,
+                    style=style,
+                    voice_name=gemini_voice,
+                    temperature=temp,
+                    language_code=DEFAULT_LANGUAGE_CODE,
+                )
                 if abs(speed - 1.0) >= 0.02 and 0.5 <= speed <= 2.0:
                     cmd = [
                         "ffmpeg", "-y", "-i", raw_wav,
@@ -338,7 +374,13 @@ class AudioProvider:
             return False
 
     def _default_tts(
-        self, text: str, voice: str, dst_wav: str, speed: float = 0.8, tts_style: Optional[str] = None
+        self,
+        text: str,
+        voice: str,
+        dst_wav: str,
+        speed: float = 0.8,
+        tts_style: Optional[str] = None,
+        is_teacher: bool = False,
     ):
         """Built-in TTS: uses Gemini TTS by default, or Kokoro when TTS_PROVIDER=kokoro."""
         provider = get_tts_provider()
@@ -348,7 +390,9 @@ class AudioProvider:
                 raise RuntimeError(f"Kokoro TTS failed to generate audio for text: '{text}'")
             return
 
-        success = self._gemini_tts(text, voice, dst_wav, speed=speed, tts_style=tts_style)
+        success = self._gemini_tts(
+            text, voice, dst_wav, speed=speed, tts_style=tts_style, is_teacher=is_teacher
+        )
         if not success:
             raise RuntimeError(f"Gemini TTS failed to generate audio for text: '{text}'")
 
