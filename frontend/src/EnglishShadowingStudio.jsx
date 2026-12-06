@@ -4,10 +4,11 @@ const BACKEND_BASE = 'http://localhost:8000';
 
 const GEMINI_VOICE_OPTIONS = [
   { id: 'Despina', name: 'Despina (US Female - Smooth & Pleasant / Teacher Default)', accent: 'US 🇺🇸' },
-  { id: 'Aoede', name: 'Aoede (US Female - Breezy & Natural / Speaker A Default)', accent: 'US 🇺🇸' },
+  { id: 'Sulafat', name: 'Sulafat (US Female - Warm & Expressive / Speaker A Default)', accent: 'US 🇺🇸' },
   { id: 'Charon', name: 'Charon (US Male - Steady & Conversational / Speaker B Default)', accent: 'US 🇺🇸' },
   { id: 'Puck', name: 'Puck (US Male - Friendly & Energetic)', accent: 'US 🇺🇸' },
   { id: 'Algenib', name: 'Algenib (US Male - Deep & Warm)', accent: 'US 🇺🇸' },
+  { id: 'Aoede', name: 'Aoede (US Female - Breezy & Natural)', accent: 'US 🇺🇸' },
   { id: 'Erinome', name: 'Erinome (US Female - Warm & Clear)', accent: 'US 🇺🇸' },
   { id: 'Kore', name: 'Kore (US Female - Crisp & Balanced)', accent: 'US 🇺🇸' },
   { id: 'Zephyr', name: 'Zephyr (US Female - Bright & Upbeat)', accent: 'US 🇺🇸' },
@@ -95,11 +96,11 @@ const sampleScript = {
   ],
   "settings": {
     "voices": {
-      "speaker_a": { "voice_id": "Aoede", "speed": 0.8 },
+      "speaker_a": { "voice_id": "Sulafat", "speed": 0.8 },
       "speaker_b": { "voice_id": "Charon", "speed": 0.8 },
       "teacher": { "voice_id": "Despina", "speed": 0.8 }
     },
-    "voice_speaker_a": "Aoede",
+    "voice_speaker_a": "Sulafat",
     "voice_speaker_b": "Charon",
     "voice_teacher": "Despina",
     "speed_speaker_a": 0.8,
@@ -121,7 +122,7 @@ export default function EnglishShadowingStudio() {
           setTtsProvider(data.provider);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
   const [exportingMeta, setExportingMeta] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -156,7 +157,7 @@ export default function EnglishShadowingStudio() {
         const data = await resp.json();
         setYtChannel(data.auth || null);
       }
-    } catch (_) {}
+    } catch (_) { }
   };
 
   useEffect(() => {
@@ -188,7 +189,7 @@ export default function EnglishShadowingStudio() {
       const parsed = JSON.parse(scriptJson.trim());
       const segments = Array.isArray(parsed.segments) ? parsed.segments : (Array.isArray(parsed) ? parsed : []);
       const shadowCount = segments.filter(s => s.type === 'shadow' || s.type === 'shadow_pair').length;
-      
+
       // Estimated duration: ~7-9s per shadow repeat + 4s per narration
       let estSec = 0;
       segments.forEach(s => {
@@ -254,7 +255,7 @@ export default function EnglishShadowingStudio() {
     // 1. Direct parse
     try {
       return { parsed: JSON.parse(raw), repaired: false };
-    } catch (_) {}
+    } catch (_) { }
 
     // 2. Intelligent regex fixes for common LLM copy/paste errors
     let fixed = raw
@@ -350,7 +351,7 @@ export default function EnglishShadowingStudio() {
       return 'af_bella';
     }
     if (!voiceId || isKokoroId(voiceId)) {
-      if (role === 'speaker_a') return 'Aoede';
+      if (role === 'speaker_a') return 'Sulafat';
       if (role === 'speaker_b') return 'Charon';
       return 'Despina';
     }
@@ -409,7 +410,7 @@ export default function EnglishShadowingStudio() {
       }
 
       setScriptJson(JSON.stringify(parsed, null, 2));
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const setKokoroVoice = (teacherVoice) => {
@@ -434,7 +435,7 @@ export default function EnglishShadowingStudio() {
       });
       if (!resp.ok) {
         let err = 'Voice preview failed';
-        try { err = (await resp.json()).detail || err; } catch (_) {}
+        try { err = (await resp.json()).detail || err; } catch (_) { }
         throw new Error(err);
       }
       const data = await resp.json();
@@ -537,7 +538,7 @@ export default function EnglishShadowingStudio() {
         try {
           const errData = await resp.json();
           errDetail = errData.detail || errDetail;
-        } catch (_) {}
+        } catch (_) { }
         throw new Error(errDetail);
       }
       const data = await resp.json();
@@ -794,8 +795,8 @@ export default function EnglishShadowingStudio() {
         border: ytChannel && ytChannel.is_target_channel
           ? '1px solid #16a34a'
           : ytChannel && ytChannel.connected
-          ? '1px solid #f59e0b'
-          : '1px solid #3f3f46',
+            ? '1px solid #f59e0b'
+            : '1px solid #3f3f46',
         padding: '14px 20px',
         display: 'flex',
         alignItems: 'center',
@@ -935,7 +936,7 @@ export default function EnglishShadowingStudio() {
                 role: 'speaker_a',
                 label: '👩 Speaker A',
                 sub: 'Emma • Left Dialogue Speaker',
-                defaultId: ttsProvider === 'kokoro' ? 'af_heart' : 'Aoede',
+                defaultId: ttsProvider === 'kokoro' ? 'af_heart' : 'Sulafat',
                 accentColor: '#38bdf8',
                 currentVoice: vSet.speakerAVoice,
                 currentSpeed: vSet.speakerASpeed,
@@ -1137,7 +1138,7 @@ export default function EnglishShadowingStudio() {
                           parsed.settings.speed_speaker_a = 0.8;
                           parsed.settings.speed_speaker_b = 0.8;
                           setScriptJson(JSON.stringify(parsed, null, 2));
-                        } catch (_) {}
+                        } catch (_) { }
                       }}
                       style={{
                         background: '#27272a',
@@ -1253,8 +1254,8 @@ export default function EnglishShadowingStudio() {
                   {formatSuccess === 'repaired'
                     ? '🛠️ Repaired & Formatted!'
                     : formatSuccess === 'formatted'
-                    ? '✅ Formatted!'
-                    : '✨ Format / Fix JSON'}
+                      ? '✅ Formatted!'
+                      : '✨ Format / Fix JSON'}
                 </span>
               </button>
 

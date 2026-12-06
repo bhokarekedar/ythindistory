@@ -117,7 +117,7 @@ def get_tts_provider() -> str:
 
 
 DEFAULT_TEACHER_VOICE = "Despina"  # Switchable single constant (e.g. "Despina", "Sulafat", "Erinome")
-DEFAULT_SPEAKER_A_VOICE = "Aoede"
+DEFAULT_SPEAKER_A_VOICE = "Sulafat"
 DEFAULT_SPEAKER_B_VOICE = "Charon"
 DEFAULT_TEACHER_TEMPERATURE = 0.35
 DEFAULT_LANGUAGE_CODE = "en-US"
@@ -133,10 +133,10 @@ def map_to_gemini_voice(voice: str) -> Tuple[str, str]:
         return DEFAULT_TEACHER_VOICE, teacher_style
     v = voice.strip()
     vl = v.lower()
-    if vl in ("teacher", "af_bella", "bella", "despina", "sulafat"):
-        return (v if vl in ("despina", "sulafat") else DEFAULT_TEACHER_VOICE), teacher_style
-    if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "aoede", "zephyr"):
-        return (v if vl in ("aoede", "zephyr") else DEFAULT_SPEAKER_A_VOICE), female_style
+    if vl in ("teacher", "af_bella", "bella", "despina"):
+        return (v if vl == "despina" else DEFAULT_TEACHER_VOICE), teacher_style
+    if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "sulafat", "aoede", "zephyr"):
+        return (v if vl in ("sulafat", "aoede", "zephyr") else DEFAULT_SPEAKER_A_VOICE), female_style
     if vl in ("speaker_b", "male", "am_michael", "michael", "am_adam", "bm_george", "alex", "daniel", "charon", "iapetus", "schedar"):
         return (v if vl in ("charon", "iapetus", "schedar") else DEFAULT_SPEAKER_B_VOICE), male_style
     if vl in ("algenib", "puck", "fenrir", "orus"):

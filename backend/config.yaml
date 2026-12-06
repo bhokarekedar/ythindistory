@@ -30,7 +30,7 @@ gemini_tts:
       voice: Charon
       style: "Natural, friendly everyday conversational American English."
     female:
-      voice: Aoede
+      voice: Sulafat
       style: "Natural, breezy everyday conversational American English."
 
 kokoro:
