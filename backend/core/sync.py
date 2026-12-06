@@ -118,6 +118,7 @@ class AudioSynchronizer:
         zoom_in: bool = True,
         hide_bottom_subs: bool = False,
         pan_dir: int = 1,
+        apply_vignette: bool = False,
     ):
         """
         Applies a multi-layered visual transform to defeat YouTube Content ID automated fingerprinting:
@@ -206,7 +207,31 @@ class AudioSynchronizer:
                 v_stream = v_stream.filter("hflip")
             v_stream = v_stream.filter("eq", contrast=1.03, brightness=0.01, saturation=1.05)
             v_stream = v_stream.filter("noise", c0s=6, allf="t+u")
+        if apply_vignette:
+            v_stream = v_stream.filter("vignette", angle="PI/5")
         return v_stream
+
+    def _get_h264_encode_kwargs(self) -> dict:
+        """Returns hardware-accelerated h264_videotoolbox kwargs on Apple Silicon, with libx264 fallback."""
+        cached = getattr(self, "_cached_h264_kwargs", None)
+        if cached is not None:
+            return cached
+        try:
+            import subprocess
+            res = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-encoders"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=3,
+            )
+            if "h264_videotoolbox" in (res.stdout or ""):
+                self._cached_h264_kwargs = {"vcodec": "h264_videotoolbox", "video_bitrate": "8M"}
+                return self._cached_h264_kwargs
+        except Exception:
+            pass
+        self._cached_h264_kwargs = {"vcodec": "libx264", "crf": "18", "preset": "fast"}
+        return self._cached_h264_kwargs
 
     # ─────────────────────────────────────────────────────────────────────────
     # Step 0: Compute audio timeline
@@ -695,6 +720,7 @@ class AudioSynchronizer:
                             zoom_in=((chunk_idx + k) % 2 == 0),
                             hide_bottom_subs=hide_bottom_subs,
                             pan_dir=(1 if (chunk_idx + k) % 2 == 0 else -1),
+                            apply_vignette=(int(entry.get("intensity", 1) or 1) >= 3),
                         )
                         sv = sv.filter("fps", fps=30, round="near").filter("settb", "AVTB").filter("format", "yuv420p")
                         sub_streams.append((sv, d_k))
@@ -736,6 +762,7 @@ class AudioSynchronizer:
                     v = self._apply_anti_copyright_shield(
                         v, is_flipped=True, clip_duration=tts_dur, zoom_in=(chunk_idx % 2 == 0),
                         hide_bottom_subs=hide_bottom_subs,
+                        apply_vignette=(int(entry.get("intensity", 1) or 1) >= 3),
                     )
                     v = v.filter("fps", fps=30, round="near").filter("settb", "AVTB").filter("format", "yuv420p")
                     if fade_in_boundary and tts_dur > 0.6:
@@ -747,8 +774,8 @@ class AudioSynchronizer:
                 v = self._apply_watermarks(v, text_watermark_settings, text_watermark_path)
                 a = ffmpeg.input("anullsrc=channel_layout=stereo:sample_rate=48000", format="lavfi", t=tts_dur).audio
                 out = ffmpeg.output(v, a, seg_chunk_path, t=tts_dur,
-                                    vcodec="libx264", acodec="aac", ac=2, ar=48000,
-                                    pix_fmt="yuv420p", **{"crf": "18", "preset": "fast"})
+                                    acodec="aac", ac=2, ar=48000,
+                                    pix_fmt="yuv420p", **self._get_h264_encode_kwargs())
                 ffmpeg.run(out, quiet=True, overwrite_output=True)
             else:
                 video_cursor = clip_candidates[-1][1] if clip_candidates else (clip_start + tts_dur)
@@ -1218,13 +1245,28 @@ class AudioSynchronizer:
             else:
                 sp["end"] = max(sp["end"], total_audio_dur)
 
+        def _sfx_offset(name: str) -> float:
+            nl = (name or "").lower()
+            if "riser" in nl:
+                return -1.80
+            if "whoosh" in nl or "woosh" in nl:
+                return -0.25
+            if any(k in nl for k in ("hit", "boom", "impact", "slam", "sub")):
+                return 0.06
+            return -0.15
+
         sfx_events = []
+        drop_windows = []
         for e in timeline:
+            a_st = float(e.get("audio_start", 0.0))
+            is_high = bool(e.get("is_twist") or int(e.get("intensity", 1) or 1) >= 4)
+            if is_high and a_st > 0.5:
+                drop_windows.append((max(0.0, a_st - 0.45), a_st))
             sfx_name = e.get("sfx", "none")
-            if sfx_name and sfx_name != "none" and (e.get("is_twist") or int(e.get("intensity", 1) or 1) >= 4):
+            if sfx_name and sfx_name != "none" and is_high:
                 sfx_path = self._find_audio_asset("sfx", sfx_name)
                 if sfx_path:
-                    sfx_events.append((max(0.0, float(e["audio_start"]) - 0.15), sfx_path))
+                    sfx_events.append((max(0.0, a_st + _sfx_offset(sfx_name)), sfx_path))
 
         if not merged_spans and not sfx_events:
             return audio_track_path
@@ -1233,8 +1275,10 @@ class AudioSynchronizer:
         try:
             import subprocess
             inputs = ["-i", audio_track_path]
-            filter_parts = []
-            mix_labels = ["[0:a]"]
+            filter_parts = [
+                "[0:a]highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2.5,asplit=2[vox][vox_sc]"
+            ]
+            mix_labels = ["[vox]"]
             idx = 1
 
             bgm_labels = []
@@ -1262,19 +1306,30 @@ class AudioSynchronizer:
                         f"{''.join(bgm_labels)}amix=inputs={len(bgm_labels)}:duration=longest:normalize=0[bgm_bed]"
                     )
                     bgm_bed = "[bgm_bed]"
+                if drop_windows:
+                    cond_expr = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in drop_windows[:20])
+                    filter_parts.append(
+                        f"{bgm_bed}volume='if(gt({cond_expr},0),0.08,1.0)':eval=frame[bgm_drop]"
+                    )
+                    bgm_bed = "[bgm_drop]"
                 filter_parts.append(
-                    f"{bgm_bed}[0:a]sidechaincompress=threshold=0.015:ratio=10:attack=25:release=350[ducked]"
+                    f"{bgm_bed}[vox_sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[ducked]"
                 )
                 mix_labels.append("[ducked]")
+            else:
+                filter_parts.append("[vox_sc]anullsink")
 
             for ts, spath in sfx_events[:30]:
                 delay_ms = int(round(ts * 1000))
                 inputs += ["-i", spath]
-                filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume=0.30[sfx{idx}]")
+                filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume=0.35[sfx{idx}]")
                 mix_labels.append(f"[sfx{idx}]")
                 idx += 1
 
-            filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0[aout]")
+            filter_parts.append(
+                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0.3,"
+                "loudnorm=I=-16:TP=-1.5:LRA=9[aout]"
+            )
             cmd = [
                 "ffmpeg", "-y", *inputs,
                 "-filter_complex", ";".join(filter_parts),

@@ -15,7 +15,7 @@ tts:
 gemini_tts:
   model: gemini-3.8-flash-tts
   fallback_model: gemini-3.8-flash-lite-tts
-  voice: Algenib     # Male, gravelly tone suited for suspense/thriller recaps
+  voice: Charon      # Steady, gripping documentary/thriller tone for movie recaps
   style: "Low, tense, chilling psychological thriller documentary narration. Measured pace, serious and grounded tone, subtle pauses before twists, never overly theatrical."
   request_delay_seconds: 21
   max_words_per_chunk: 550

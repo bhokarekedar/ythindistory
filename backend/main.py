@@ -758,6 +758,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
             style = gemini_cfg.get("style")
             request_delay = gemini_cfg.get("request_delay_seconds")
             max_words = gemini_cfg.get("max_words_per_chunk", 550)
+            tts_lang_code = "hi-IN" if target_lang == "hindi" else "en-US"
             tts = GeminiTTS(
                 output_dir=f"{job_dir}/segments",
                 voice_name=speaker,
@@ -767,6 +768,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
                 voice_profiles=gemini_cfg.get("voice_profiles"),
                 request_delay_seconds=request_delay,
                 max_words_per_chunk=max_words,
+                language_code=tts_lang_code,
             )
 
         sync = AudioSynchronizer(
@@ -798,6 +800,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
         aligned_audio_segments = []
         cur_audio_cursor = 0.0
 
+        from core.tts import INTENSITY_PROFILE
         # Pre-generate batched Gemini TTS audio (~500 words / up to 12 segments per call)
         # to stay within free-tier RPD while using 3-key round-robin (~9 RPM).
         if isinstance(tts, GeminiTTS) and config.get("gemini_tts", {}).get("batch_segments", True):
@@ -807,7 +810,11 @@ def execute_resume_pipeline(job_id: str, state: dict):
                 if not raw_t or raw_t.lower() in ["translation/rewrite failed", "error", "failed", "[skip_promo]", "skip_promo"]:
                     continue
                 sanitized_t = StoryTranslator.sanitize_segment_text(raw_t, target_language=target_lang)
-                seg_style = (seg.get("tts_style") or seg.get("mood") or "").strip() or None
+                seg_int = max(1, min(5, int(seg.get("intensity", 1) or 1)))
+                prof = INTENSITY_PROFILE.get(seg_int, {})
+                base_style = (seg.get("tts_style") or seg.get("mood") or "").strip()
+                prof_style = prof.get("tts_style", "") if channel_type in ("full_movie", "thriller_story") else ""
+                seg_style = f"{prof_style}. {base_style}".strip(". ") if (prof_style or base_style) else None
                 seg_role = (seg.get("speaker") or seg.get("role") or "").strip() or None
                 batch_items.append((seg["id"], sanitized_t, seg_style, seg_role))
             if batch_items:
@@ -862,14 +869,19 @@ def execute_resume_pipeline(job_id: str, state: dict):
             seg["end"] = round(cur_audio_cursor + real_dur, 2)
             seg["duration"] = real_dur
 
-            # Dynamic breath pauses for full_movie so narrator breathes & BGM swells
+            # Dynamic breath pauses for full_movie / thriller_story using INTENSITY_PROFILE
+            seg_int = max(1, min(5, int(seg.get("intensity", 1) or 1)))
+            prof = INTENSITY_PROFILE.get(seg_int, INTENSITY_PROFILE[1])
             breath_pause = 0.0
-            if channel_type == "full_movie":
+            if channel_type in ("full_movie", "thriller_story"):
                 next_seg = segments[i + 1] if (i + 1 < len(segments)) else None
                 cur_act = seg.get("story_act") or ""
                 next_act = (next_seg.get("story_act") or "") if next_seg else ""
                 is_act_shift = bool(cur_act and next_act and next_act != cur_act)
-                breath_pause = 0.65 if (seg.get("is_twist") or is_act_shift) else 0.25
+                if seg.get("is_twist") or is_act_shift:
+                    breath_pause = max(0.65, float(prof.get("post_pause_sec", 0.65)))
+                else:
+                    breath_pause = float(prof.get("post_pause_sec", 0.30))
             cur_audio_cursor = round(seg["end"] + breath_pause, 2)
 
             aligned_audio_segments.append({
@@ -888,7 +900,9 @@ def execute_resume_pipeline(job_id: str, state: dict):
                 "music_volume": seg.get("music_volume", 0.18),
                 "sfx": seg.get("sfx", "none"),
                 "is_twist": seg.get("is_twist", False),
-                "intensity": seg.get("intensity", 1),
+                "intensity": seg_int,
+                "max_shot_sec": float(prof.get("max_shot_sec", 4.5)),
+                "zoom_end": float(prof.get("zoom_end", 1.06)),
                 "movie_timestamp": seg.get("movie_timestamp"),
                 "is_scene_change": seg.get("is_scene_change", False),
                 "scene_location": seg.get("scene_location", ""),

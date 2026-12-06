@@ -9,7 +9,7 @@ import re
 import shutil
 import time
 import wave
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from google import genai
 from google.genai import types
 
@@ -24,7 +24,7 @@ GEMINI_TTS_SAMPWIDTH = 2   # 16-bit = 2 bytes/sample
 
 DEFAULT_PRIMARY_MODEL = "gemini-3.8-flash-tts"
 DEFAULT_FALLBACK_MODEL = "gemini-3.8-flash-lite-tts"
-DEFAULT_VOICE_NAME = "Algenib"
+DEFAULT_VOICE_NAME = "Charon"
 DEFAULT_STYLE = (
     "Low, tense, chilling psychological thriller documentary narration. "
     "Measured pace, serious and grounded tone, subtle pauses before twists, "
@@ -64,6 +64,44 @@ DEFAULT_VOICE_PROFILES: Dict[str, Dict[str, str]] = {
     },
 }
 
+INTENSITY_PROFILE: Dict[int, Dict[str, Any]] = {
+    1: {  # Calm setup / exposition
+        "tts_temp": 0.45,
+        "tts_style": "Engaging cinematic narrator, crisp steady pace, calm authority, clear projection",
+        "post_pause_sec": 0.35,
+        "max_shot_sec": 5.5,
+        "zoom_end": 1.03,
+    },
+    2: {  # Building mystery / clues
+        "tts_temp": 0.50,
+        "tts_style": "Suspenseful deliberate storytelling, measured pacing, clear studio projection",
+        "post_pause_sec": 0.45,
+        "max_shot_sec": 4.8,
+        "zoom_end": 1.05,
+    },
+    3: {  # Escalation / uneasy turn
+        "tts_temp": 0.55,
+        "tts_style": "Tense thriller narrator, focused urgency, crisp articulation, steady volume",
+        "post_pause_sec": 0.30,
+        "max_shot_sec": 4.0,
+        "zoom_end": 1.06,
+    },
+    4: {  # Major reveal / act shift
+        "tts_temp": 0.62,
+        "tts_style": "Gripping thriller storyteller, sharp dramatic emphasis, controlled urgency, full clear voice",
+        "post_pause_sec": 0.60,
+        "max_shot_sec": 3.2,
+        "zoom_end": 1.08,
+    },
+    5: {  # Climax / final twist
+        "tts_temp": 0.68,
+        "tts_style": "Intense dramatic reveal, heightened stakes, punchy pacing, full clear projection",
+        "post_pause_sec": 0.70,
+        "max_shot_sec": 2.6,
+        "zoom_end": 1.09,
+    },
+}
+
 ROLE_ALIASES: Dict[str, str] = {
     "teacher": "teacher",
     "narrator": "teacher",
@@ -98,6 +136,7 @@ class GeminiTTS:
         voice_profiles: Optional[Dict[str, Dict[str, str]]] = None,
         request_delay_seconds: Optional[float] = None,
         max_words_per_chunk: int = DEFAULT_MAX_WORDS_PER_CHUNK,
+        language_code: Optional[str] = None,
     ):
         self.output_dir = output_dir
         self.voice_name = voice_name or os.environ.get("GEMINI_TTS_VOICE") or DEFAULT_VOICE_NAME
@@ -108,6 +147,7 @@ class GeminiTTS:
             else (os.environ.get("GEMINI_TTS_FALLBACK_MODEL") or DEFAULT_FALLBACK_MODEL)
         )
         self.style = style or os.environ.get("GEMINI_TTS_STYLE") or DEFAULT_STYLE
+        self.language_code = language_code or DEFAULT_LANGUAGE_CODE
 
         profiles: Dict[str, Dict[str, str]] = {
             k: dict(v) for k, v in DEFAULT_VOICE_PROFILES.items()
@@ -544,7 +584,7 @@ class GeminiTTS:
         role: Optional[str] = None,
         voice_name: Optional[str] = None,
         temperature: Optional[float] = None,
-        language_code: str = DEFAULT_LANGUAGE_CODE,
+        language_code: Optional[str] = None,
     ) -> str:
         """
         Generates TTS audio for one segment using Gemini TTS.
@@ -561,6 +601,7 @@ class GeminiTTS:
             if (temperature is None and norm_role == "teacher")
             else temperature
         )
+        effective_lang = language_code or self.language_code
 
         if not text.strip():
             print(f"  [GeminiTTS] Warning: Empty text for segment {segment_id}. Padding with silence.")
@@ -574,7 +615,7 @@ class GeminiTTS:
             self.model,
             voice_name=effective_voice,
             temperature=effective_temp,
-            language_code=language_code,
+            language_code=effective_lang,
         )
         cached_wav = self._get_cached_wav(cache_hash)
         if cached_wav:
@@ -589,7 +630,7 @@ class GeminiTTS:
                 style=effective_style,
                 voice_name=effective_voice,
                 temperature=effective_temp,
-                language_code=language_code,
+                language_code=effective_lang,
             )
             if "wav" in mime_type:
                 with open(output_path, "wb") as f:
@@ -607,7 +648,7 @@ class GeminiTTS:
                 style=effective_style,
                 voice_name=effective_voice,
                 temperature=effective_temp,
-                language_code=language_code,
+                language_code=effective_lang,
             )
             combined_pcm.extend(self._to_pcm_bytes(audio_bytes, mime_type))
 
