@@ -123,26 +123,28 @@ def map_to_gemini_voice(voice: str) -> Tuple[str, str]:
     male_style = "Natural, friendly everyday conversational American English."
 
     if not voice:
-        return "Aoede", teacher_style
+        return "Despina", teacher_style
     v = voice.strip()
     vl = v.lower()
     if vl in ("teacher", "af_bella", "bella"):
-        return "Aoede", teacher_style
-    if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "aoede"):
-        return "Aoede", female_style
+        return "Despina", teacher_style
+    if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "despina"):
+        return "Despina", female_style
     if vl in ("speaker_b", "male", "am_michael", "michael", "am_adam", "bm_george", "alex", "daniel", "charon"):
         return "Charon", male_style
     if vl in ("algenib", "puck", "fenrir", "orus"):
         return v, male_style
-    if vl in ("achird", "erinome", "kore", "zephyr"):
+    if vl in ("aoede", "achird", "erinome", "kore", "zephyr"):
         return v, female_style
     return v, female_style
 
 
 ANTI_WHISPER_GUARD = (
-    "Speak in a full, clear studio voice at steady teaching volume. "
-    "Never whisper, mumble, or drop volume at the end of sentences."
+    "Speak in a neutral General American English accent with a pleasant, smooth, "
+    "easy-to-understand teaching voice at steady normal volume. "
+    "Articulate words clearly for English learners. Never whisper or trail off."
 )
+TEACHER_TTS_GUARD = ANTI_WHISPER_GUARD
 
 
 def build_gemini_style(base_style: str, tts_style: Optional[str] = None) -> str:

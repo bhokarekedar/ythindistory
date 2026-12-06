@@ -33,13 +33,15 @@ DEFAULT_STYLE = (
 DEFAULT_REQUEST_DELAY_SECONDS = 21.0  # ~3 RPM per key -> ~9 RPM across 3 keys
 DEFAULT_MAX_WORDS_PER_CHUNK = 550
 ANTI_WHISPER_GUARD = (
-    "Speak in a full, clear studio voice at steady teaching volume. "
-    "Never whisper, mumble, or drop volume at the end of sentences."
+    "Speak in a neutral General American English accent with a pleasant, smooth, "
+    "easy-to-understand teaching voice at steady normal volume. "
+    "Articulate words clearly for English learners. Never whisper or trail off."
 )
+TEACHER_TTS_GUARD = ANTI_WHISPER_GUARD
 
 DEFAULT_VOICE_PROFILES: Dict[str, Dict[str, str]] = {
     "teacher": {
-        "voice": "Aoede",
+        "voice": "Despina",
         "style": "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace.",
     },
     "male": {
@@ -47,7 +49,7 @@ DEFAULT_VOICE_PROFILES: Dict[str, Dict[str, str]] = {
         "style": "Natural, friendly everyday conversational American English.",
     },
     "female": {
-        "voice": "Aoede",
+        "voice": "Despina",
         "style": "Natural, breezy everyday conversational American English.",
     },
 }

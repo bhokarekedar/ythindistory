@@ -3,10 +3,11 @@ import React, { useState, useMemo, useEffect } from 'react';
 const BACKEND_BASE = 'http://localhost:8000';
 
 const GEMINI_VOICE_OPTIONS = [
-  { id: 'Aoede', name: 'Aoede (US Female - Breezy & Natural / Teacher & Speaker A Default)', accent: 'US 🇺🇸' },
+  { id: 'Despina', name: 'Despina (US Female - Smooth & Pleasant / Teacher & Speaker A Default)', accent: 'US 🇺🇸' },
   { id: 'Charon', name: 'Charon (US Male - Steady & Conversational / Speaker B Default)', accent: 'US 🇺🇸' },
   { id: 'Puck', name: 'Puck (US Male - Friendly & Energetic)', accent: 'US 🇺🇸' },
   { id: 'Algenib', name: 'Algenib (US Male - Deep & Warm)', accent: 'US 🇺🇸' },
+  { id: 'Aoede', name: 'Aoede (US Female - Breezy & Natural)', accent: 'US 🇺🇸' },
   { id: 'Erinome', name: 'Erinome (US Female - Warm & Clear)', accent: 'US 🇺🇸' },
   { id: 'Kore', name: 'Kore (US Female - Crisp & Balanced)', accent: 'US 🇺🇸' },
   { id: 'Zephyr', name: 'Zephyr (US Female - Bright & Upbeat)', accent: 'US 🇺🇸' },
@@ -94,13 +95,13 @@ const sampleScript = {
   ],
   "settings": {
     "voices": {
-      "speaker_a": { "voice_id": "Aoede", "speed": 0.8 },
+      "speaker_a": { "voice_id": "Despina", "speed": 0.8 },
       "speaker_b": { "voice_id": "Charon", "speed": 0.8 },
-      "teacher": { "voice_id": "Aoede", "speed": 0.8 }
+      "teacher": { "voice_id": "Despina", "speed": 0.8 }
     },
-    "voice_speaker_a": "Aoede",
+    "voice_speaker_a": "Despina",
     "voice_speaker_b": "Charon",
-    "voice_teacher": "Aoede",
+    "voice_teacher": "Despina",
     "speed_speaker_a": 0.8,
     "speed_speaker_b": 0.8,
     "speed": 0.8
@@ -349,9 +350,9 @@ export default function EnglishShadowingStudio() {
       return 'af_bella';
     }
     if (!voiceId || isKokoroId(voiceId)) {
-      if (role === 'speaker_a') return 'Aoede';
+      if (role === 'speaker_a') return 'Despina';
       if (role === 'speaker_b') return 'Charon';
-      return 'Aoede';
+      return 'Despina';
     }
     return voiceId;
   };
@@ -934,7 +935,7 @@ export default function EnglishShadowingStudio() {
                 role: 'speaker_a',
                 label: '👩 Speaker A',
                 sub: 'Emma • Left Dialogue Speaker',
-                defaultId: ttsProvider === 'kokoro' ? 'af_heart' : 'Aoede',
+                defaultId: ttsProvider === 'kokoro' ? 'af_heart' : 'Despina',
                 accentColor: '#38bdf8',
                 currentVoice: vSet.speakerAVoice,
                 currentSpeed: vSet.speakerASpeed,
@@ -952,7 +953,7 @@ export default function EnglishShadowingStudio() {
                 role: 'teacher',
                 label: '🧑‍🏫 Teacher',
                 sub: 'Lead Teacher & Narrator',
-                defaultId: ttsProvider === 'kokoro' ? 'af_bella' : 'Aoede',
+                defaultId: ttsProvider === 'kokoro' ? 'af_bella' : 'Despina',
                 accentColor: '#fb923c',
                 currentVoice: vSet.teacherVoice,
                 currentSpeed: vSet.teacherSpeed,

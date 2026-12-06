@@ -24,13 +24,13 @@ gemini_tts:
   max_words_per_batch: 500
   voice_profiles:
     teacher:
-      voice: Aoede
+      voice: Despina
       style: "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace."
     male:
       voice: Charon
       style: "Natural, friendly everyday conversational American English."
     female:
-      voice: Aoede
+      voice: Despina
       style: "Natural, breezy everyday conversational American English."
 
 kokoro:

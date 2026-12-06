@@ -1141,24 +1141,24 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
         self.assertEqual(map_to_kokoro_voice("speaker_b")[0], "am_michael")
 
     def test_gemini_voice_mapping_and_alias_resolution(self):
-        """Verify Gemini voice mapping uses Aoede (teacher/speaker_a) and Charon (speaker_b), and preserves aliases/direct voices."""
+        """Verify Gemini voice mapping uses Despina (teacher/speaker_a) and Charon (speaker_b), and preserves aliases/direct voices."""
         from shadowing_pipeline.core.audio_provider import map_to_gemini_voice
         from shadowing_pipeline.core.timeline import TimelineBuilder
 
-        self.assertEqual(map_to_gemini_voice("teacher")[0], "Aoede")
-        self.assertEqual(map_to_gemini_voice("speaker_a")[0], "Aoede")
+        self.assertEqual(map_to_gemini_voice("teacher")[0], "Despina")
+        self.assertEqual(map_to_gemini_voice("speaker_a")[0], "Despina")
         self.assertEqual(map_to_gemini_voice("speaker_b")[0], "Charon")
         self.assertEqual(map_to_gemini_voice("am_michael")[0], "Charon")
         self.assertEqual(map_to_gemini_voice("Alex")[0], "Charon")
 
         builder = TimelineBuilder(MockAudioProvider())
         builder.voices_config = {
-            "teacher": {"voice_id": "Aoede", "speed": 0.8},
-            "speaker_a": {"voice_id": "Aoede", "speed": 0.8},
+            "teacher": {"voice_id": "Despina", "speed": 0.8},
+            "speaker_a": {"voice_id": "Despina", "speed": 0.8},
             "speaker_b": {"voice_id": "Charon", "speed": 0.85},
         }
         self.assertEqual(builder.resolve_voice_info("Alex", "speaker_b"), ("Charon", 0.85))
-        self.assertEqual(builder.resolve_voice_info("Emma", "speaker_a"), ("Aoede", 0.8))
+        self.assertEqual(builder.resolve_voice_info("Emma", "speaker_a"), ("Despina", 0.8))
         self.assertEqual(builder.resolve_voice_info("Puck", "speaker_b"), ("Puck", 0.85))
 
     def test_recall_prompt_10_segment_reel_and_anti_whisper(self):
