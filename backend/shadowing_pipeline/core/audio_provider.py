@@ -118,7 +118,7 @@ def get_tts_provider() -> str:
 
 DEFAULT_TEACHER_VOICE = "Despina"  # Switchable single constant (e.g. "Despina", "Sulafat", "Erinome")
 DEFAULT_SPEAKER_A_VOICE = "Sulafat"
-DEFAULT_SPEAKER_B_VOICE = "Charon"
+DEFAULT_SPEAKER_B_VOICE = "Iapetus"
 DEFAULT_TEACHER_TEMPERATURE = 0.35
 DEFAULT_LANGUAGE_CODE = "en-US"
 

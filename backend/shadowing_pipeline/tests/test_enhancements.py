@@ -1147,17 +1147,17 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
 
         self.assertEqual(map_to_gemini_voice("teacher")[0], "Despina")
         self.assertEqual(map_to_gemini_voice("speaker_a")[0], "Sulafat")
-        self.assertEqual(map_to_gemini_voice("speaker_b")[0], "Charon")
-        self.assertEqual(map_to_gemini_voice("am_michael")[0], "Charon")
-        self.assertEqual(map_to_gemini_voice("Alex")[0], "Charon")
+        self.assertEqual(map_to_gemini_voice("speaker_b")[0], "Iapetus")
+        self.assertEqual(map_to_gemini_voice("am_michael")[0], "Iapetus")
+        self.assertEqual(map_to_gemini_voice("Alex")[0], "Iapetus")
 
         builder = TimelineBuilder(MockAudioProvider())
         builder.voices_config = {
             "teacher": {"voice_id": "Despina", "speed": 0.8},
             "speaker_a": {"voice_id": "Sulafat", "speed": 0.8},
-            "speaker_b": {"voice_id": "Charon", "speed": 0.85},
+            "speaker_b": {"voice_id": "Iapetus", "speed": 0.85},
         }
-        self.assertEqual(builder.resolve_voice_info("Alex", "speaker_b"), ("Charon", 0.85))
+        self.assertEqual(builder.resolve_voice_info("Alex", "speaker_b"), ("Iapetus", 0.85))
         self.assertEqual(builder.resolve_voice_info("Emma", "speaker_a"), ("Sulafat", 0.8))
         self.assertEqual(builder.resolve_voice_info("Puck", "speaker_b"), ("Puck", 0.85))
 

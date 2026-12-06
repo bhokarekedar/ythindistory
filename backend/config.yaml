@@ -27,7 +27,7 @@ gemini_tts:
       voice: Despina
       style: "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace."
     male:
-      voice: Charon
+      voice: Iapetus
       style: "Natural, friendly everyday conversational American English."
     female:
       voice: Sulafat

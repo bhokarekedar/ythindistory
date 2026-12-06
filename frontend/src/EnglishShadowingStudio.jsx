@@ -5,7 +5,8 @@ const BACKEND_BASE = 'http://localhost:8000';
 const GEMINI_VOICE_OPTIONS = [
   { id: 'Despina', name: 'Despina (US Female - Smooth & Pleasant / Teacher Default)', accent: 'US 🇺🇸' },
   { id: 'Sulafat', name: 'Sulafat (US Female - Warm & Expressive / Speaker A Default)', accent: 'US 🇺🇸' },
-  { id: 'Charon', name: 'Charon (US Male - Steady & Conversational / Speaker B Default)', accent: 'US 🇺🇸' },
+  { id: 'Iapetus', name: 'Iapetus (US Male - Clear & Friendly / Speaker B Default)', accent: 'US 🇺🇸' },
+  { id: 'Charon', name: 'Charon (US Male - Steady & Conversational)', accent: 'US 🇺🇸' },
   { id: 'Puck', name: 'Puck (US Male - Friendly & Energetic)', accent: 'US 🇺🇸' },
   { id: 'Algenib', name: 'Algenib (US Male - Deep & Warm)', accent: 'US 🇺🇸' },
   { id: 'Aoede', name: 'Aoede (US Female - Breezy & Natural)', accent: 'US 🇺🇸' },
@@ -97,11 +98,11 @@ const sampleScript = {
   "settings": {
     "voices": {
       "speaker_a": { "voice_id": "Sulafat", "speed": 0.8 },
-      "speaker_b": { "voice_id": "Charon", "speed": 0.8 },
+      "speaker_b": { "voice_id": "Iapetus", "speed": 0.8 },
       "teacher": { "voice_id": "Despina", "speed": 0.8 }
     },
     "voice_speaker_a": "Sulafat",
-    "voice_speaker_b": "Charon",
+    "voice_speaker_b": "Iapetus",
     "voice_teacher": "Despina",
     "speed_speaker_a": 0.8,
     "speed_speaker_b": 0.8,
@@ -352,7 +353,7 @@ export default function EnglishShadowingStudio() {
     }
     if (!voiceId || isKokoroId(voiceId)) {
       if (role === 'speaker_a') return 'Sulafat';
-      if (role === 'speaker_b') return 'Charon';
+      if (role === 'speaker_b') return 'Iapetus';
       return 'Despina';
     }
     return voiceId;
@@ -945,7 +946,7 @@ export default function EnglishShadowingStudio() {
                 role: 'speaker_b',
                 label: '👨 Speaker B',
                 sub: 'Alex • Right Dialogue Speaker',
-                defaultId: ttsProvider === 'kokoro' ? 'am_michael' : 'Charon',
+                defaultId: ttsProvider === 'kokoro' ? 'am_michael' : 'Iapetus',
                 accentColor: '#c084fc',
                 currentVoice: vSet.speakerBVoice,
                 currentSpeed: vSet.speakerBSpeed,

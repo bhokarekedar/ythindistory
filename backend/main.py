@@ -2909,7 +2909,7 @@ def get_tts_config():
         "defaults": (
             {"speaker_a": "af_heart", "speaker_b": "am_michael", "teacher": "af_bella"}
             if provider == "kokoro"
-            else {"speaker_a": "Sulafat", "speaker_b": "Charon", "teacher": "Despina"}
+            else {"speaker_a": "Sulafat", "speaker_b": "Iapetus", "teacher": "Despina"}
         ),
     }
 
