@@ -123,7 +123,7 @@ export default function EnglishShadowingStudio() {
           setTtsProvider(data.provider);
         }
       })
-      .catch(() => { });
+      .catch(() => {});
   }, []);
   const [exportingMeta, setExportingMeta] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -158,7 +158,7 @@ export default function EnglishShadowingStudio() {
         const data = await resp.json();
         setYtChannel(data.auth || null);
       }
-    } catch (_) { }
+    } catch (_) {}
   };
 
   useEffect(() => {
@@ -190,7 +190,7 @@ export default function EnglishShadowingStudio() {
       const parsed = JSON.parse(scriptJson.trim());
       const segments = Array.isArray(parsed.segments) ? parsed.segments : (Array.isArray(parsed) ? parsed : []);
       const shadowCount = segments.filter(s => s.type === 'shadow' || s.type === 'shadow_pair').length;
-
+      
       // Estimated duration: ~7-9s per shadow repeat + 4s per narration
       let estSec = 0;
       segments.forEach(s => {
@@ -256,7 +256,7 @@ export default function EnglishShadowingStudio() {
     // 1. Direct parse
     try {
       return { parsed: JSON.parse(raw), repaired: false };
-    } catch (_) { }
+    } catch (_) {}
 
     // 2. Intelligent regex fixes for common LLM copy/paste errors
     let fixed = raw
@@ -411,7 +411,7 @@ export default function EnglishShadowingStudio() {
       }
 
       setScriptJson(JSON.stringify(parsed, null, 2));
-    } catch (_) { }
+    } catch (_) {}
   };
 
   const setKokoroVoice = (teacherVoice) => {
@@ -436,7 +436,7 @@ export default function EnglishShadowingStudio() {
       });
       if (!resp.ok) {
         let err = 'Voice preview failed';
-        try { err = (await resp.json()).detail || err; } catch (_) { }
+        try { err = (await resp.json()).detail || err; } catch (_) {}
         throw new Error(err);
       }
       const data = await resp.json();
@@ -539,7 +539,7 @@ export default function EnglishShadowingStudio() {
         try {
           const errData = await resp.json();
           errDetail = errData.detail || errDetail;
-        } catch (_) { }
+        } catch (_) {}
         throw new Error(errDetail);
       }
       const data = await resp.json();
@@ -796,8 +796,8 @@ export default function EnglishShadowingStudio() {
         border: ytChannel && ytChannel.is_target_channel
           ? '1px solid #16a34a'
           : ytChannel && ytChannel.connected
-            ? '1px solid #f59e0b'
-            : '1px solid #3f3f46',
+          ? '1px solid #f59e0b'
+          : '1px solid #3f3f46',
         padding: '14px 20px',
         display: 'flex',
         alignItems: 'center',
@@ -1139,7 +1139,7 @@ export default function EnglishShadowingStudio() {
                           parsed.settings.speed_speaker_a = 0.8;
                           parsed.settings.speed_speaker_b = 0.8;
                           setScriptJson(JSON.stringify(parsed, null, 2));
-                        } catch (_) { }
+                        } catch (_) {}
                       }}
                       style={{
                         background: '#27272a',
@@ -1255,8 +1255,8 @@ export default function EnglishShadowingStudio() {
                   {formatSuccess === 'repaired'
                     ? '🛠️ Repaired & Formatted!'
                     : formatSuccess === 'formatted'
-                      ? '✅ Formatted!'
-                      : '✨ Format / Fix JSON'}
+                    ? '✅ Formatted!'
+                    : '✨ Format / Fix JSON'}
                 </span>
               </button>
 
