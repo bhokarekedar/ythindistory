@@ -62,7 +62,7 @@ class AudioBuilder:
             else:
                 # Explicit silence event
                 if ev.duration > 0.01:
-                    is_pause_ev = (ev.sub_type == "shadow_silence")
+                    is_pause_ev = ev.sub_type in ("shadow_silence", "recall_user_turn")
                     silence_wav = self._generate_silence(
                         ev.duration, f"silence_{silence_idx}", is_pause=is_pause_ev
                     )

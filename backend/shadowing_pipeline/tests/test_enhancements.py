@@ -1161,6 +1161,71 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
         self.assertEqual(builder.resolve_voice_info("Emma", "speaker_a"), ("Aoede", 0.8))
         self.assertEqual(builder.resolve_voice_info("Puck", "speaker_b"), ("Puck", 0.85))
 
+    def test_recall_prompt_10_segment_reel_and_anti_whisper(self):
+        """Verify 10-segment ReelScript with recall_prompt, 3-phase timeline, hidden speaker_b, and anti-whisper style."""
+        from shadowing_pipeline.core.audio_provider import ANTI_WHISPER_GUARD, build_gemini_style
+        from shadowing_pipeline.core.reels_schema import parse_and_validate_reel_script
+        from shadowing_pipeline.core.timeline import TimelineBuilder
+
+        style_out = build_gemini_style(
+            "Natural, friendly everyday conversational American English.",
+            tts_style="Full clear voice, crisp everyday articulation, medium learning pace, steady volume",
+        )
+        self.assertIn(ANTI_WHISPER_GUARD, style_out)
+        self.assertIn("Full clear voice", style_out)
+
+        reel_payload = {
+            "title": "Road Trip Recall Practice",
+            "hook_text": "Can You Reply Fast in English?",
+            "scenario": "general",
+            "segments": [
+                {"id": "intro_01", "type": "narration", "text": "Today you will practice a quick road trip conversation. Listen, repeat, and then answer out loud."},
+                {"id": "s_01", "type": "shadow", "text": "We just got back from a road trip up the coast.", "repeat": 2, "stress": ["road", "coast"]},
+                {"id": "s_02", "type": "shadow", "text": "That sounds amazing. How long were you gone?", "repeat": 2, "stress": ["amazing", "long"]},
+                {"id": "s_03", "type": "shadow", "text": "We spent four days driving and stopping at small towns.", "repeat": 2, "stress": ["four", "days"]},
+                {"id": "sp_01", "type": "shadow_pair", "repeat": 2, "lines": [
+                    {"voice": "speaker_a", "text": "Did you have good weather the whole time?", "stress": ["weather"]},
+                    {"voice": "speaker_b", "text": "Mostly sunny, except for one rainy morning.", "stress": ["sunny", "rainy"]},
+                ]},
+                {"id": "s_04", "type": "shadow", "text": "I bet. What was the best part of the trip?", "repeat": 2, "stress": ["best", "part"]},
+                {"id": "n_02", "type": "narration", "text": "Now let's test your memory. Listen to Emma and answer out loud before Alex replies."},
+                {
+                    "id": "recall_01",
+                    "type": "recall_prompt",
+                    "tts_style": "Full clear voice, crisp everyday articulation, medium learning pace, steady volume",
+                    "lines": [
+                        {"voice": "speaker_a", "text": "We just got back from a road trip up the coast.", "stress": ["road", "coast"]},
+                        {"voice": "speaker_b", "text": "I bet. What was the best part?", "stress": ["best", "part"]},
+                    ],
+                },
+                {"id": "n_03", "type": "narration", "text": "Great job! Replay this short once more to lock it in."},
+                {"id": "outro_01", "type": "narration", "text": "Follow for daily English speaking practice."},
+            ],
+        }
+
+        reels_list, _, warnings = parse_and_validate_reel_script(reel_payload)
+        self.assertEqual(len(reels_list), 1)
+        self.assertEqual(len(reels_list[0].segments), 10)
+        self.assertEqual(warnings, [])
+
+        builder = TimelineBuilder(MockAudioProvider())
+        events = builder.build_timeline(reels_list[0], preview=False)
+        recall_evs = [e for e in events if e.segment_id.startswith("recall_01")]
+        self.assertEqual(len(recall_evs), 3)
+        self.assertEqual([e.sub_type for e in recall_evs], ["recall_prompt_listen", "recall_user_turn", "recall_model_answer"])
+        self.assertEqual([e.badge_text for e in recall_evs], ["QUICK TEST", "YOUR TURN — ANSWER OUT LOUD", "MODEL ANSWER"])
+
+        # Phase 2 must hide speaker_b text and show speaker_a text + countdown
+        p1, p2, p3 = recall_evs
+        self.assertEqual(p1.text, "We just got back from a road trip up the coast.")
+        self.assertEqual(p2.text, "We just got back from a road trip up the coast.")
+        self.assertNotIn("What was the best part", p2.text)
+        self.assertEqual(p2.event_type, "SILENCE")
+        # speaker_b has 7 words -> max(3.0, min(4.5, 7*0.42 + 1.0)) = 3.94s
+        self.assertAlmostEqual(p2.duration, 3.94, places=2)
+        self.assertEqual(p3.text, "I bet. What was the best part?")
+        self.assertAlmostEqual(p2.start_time - p1.end_time, 0.3, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -110,6 +110,16 @@ def estimate_script_duration_seconds(segments: List[dict], default_shadow_pause:
                 l_pause = min(8.0, max(2.2, l_dur * 1.25 + 0.6))
                 block_sec += l_dur + l_pause
             total_sec += block_sec * repeats
+        elif stype == "recall_prompt":
+            lines = seg.get("lines", [])
+            if len(lines) >= 2:
+                la_text = lines[0].get("spoken") or lines[0].get("text") or ""
+                lb_text = lines[1].get("spoken") or lines[1].get("text") or ""
+                la_dur = max(1.0, len(la_text.split()) / 2.4)
+                lb_words = len(lb_text.split())
+                lb_dur = max(1.0, lb_words / 2.4)
+                pause_dur = max(3.0, min(4.5, lb_words * 0.42 + 1.0))
+                total_sec += la_dur + 0.3 + pause_dur + lb_dur + 0.5
         elif stype == "dialogue":
             lines = seg.get("lines")
             if lines and isinstance(lines, list):
@@ -152,7 +162,7 @@ def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> Va
     seen_ids = set()
     shadow_line_count = 0
     chapters_count = 0
-    allowed_types = {"narration", "section_title", "shadow", "shadow_pair", "dialogue", "free_answer"}
+    allowed_types = {"narration", "section_title", "shadow", "shadow_pair", "recall_prompt", "dialogue", "free_answer"}
     allowed_voices = {
         "teacher", "speaker_a", "speaker_b",
         "af_heart", "af_bella", "af_nicole", "af_sarah", "bf_emma",
@@ -198,24 +208,25 @@ def validate_script_content(raw_data: dict, config: Optional[dict] = None) -> Va
                         f"section_title '{seg_id or idx}' has chapter:true but is missing required 'spoken' override."
                     )
 
-        elif seg_type == "shadow_pair":
+        elif seg_type in ("shadow_pair", "recall_prompt"):
             lines = seg.get("lines")
-            if not isinstance(lines, list) or len(lines) < 2:
-                errors.append(f"shadow_pair '{seg_id or idx}' must contain at least 2 lines in 'lines'.")
+            if not isinstance(lines, list) or len(lines) < 2 or (seg_type == "recall_prompt" and len(lines) != 2):
+                req_msg = "exactly 2 lines" if seg_type == "recall_prompt" else "at least 2 lines"
+                errors.append(f"{seg_type} '{seg_id or idx}' must contain {req_msg} in 'lines'.")
             else:
                 for l_idx, line in enumerate(lines):
                     if not isinstance(line, dict):
-                        errors.append(f"shadow_pair '{seg_id or idx}' line {l_idx} must be an object.")
+                        errors.append(f"{seg_type} '{seg_id or idx}' line {l_idx} must be an object.")
                         continue
                     shadow_line_count += 1
                     l_text = (line.get("text") or "").strip()
                     l_spoken = line.get("spoken")
                     if not l_text:
-                        errors.append(f"shadow_pair '{seg_id or idx}' line {l_idx} text is empty.")
+                        errors.append(f"{seg_type} '{seg_id or idx}' line {l_idx} text is empty.")
                     else:
                         tts_err = _check_tts_safety(l_text, l_spoken)
                         if tts_err:
-                            errors.append(f"shadow_pair '{seg_id or idx}' line {l_idx}: {tts_err}")
+                            errors.append(f"{seg_type} '{seg_id or idx}' line {l_idx}: {tts_err}")
 
                     # Stress word check
                     stress_words = line.get("stress")

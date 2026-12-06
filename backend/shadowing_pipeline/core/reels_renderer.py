@@ -196,10 +196,21 @@ class ReelsRenderer:
             )
             curr_y += line_h
 
-        # 2. Status Badge (Listen vs Your turn)
+        # 2. Status Badge (Listen vs Your turn, with recall_prompt 3-phase badges)
         badge_y = hk_y0 + total_hk_h + 45
-        main_label = "Listen" if is_speech else "Your turn"
-        badge_bg = (42, 140, 80) if is_speech else (235, 85, 25)
+        sub_type = getattr(event, "sub_type", "") or ""
+        if sub_type == "recall_prompt_listen":
+            main_label = "QUICK TEST"
+            badge_bg = (37, 99, 235)
+        elif sub_type == "recall_user_turn":
+            main_label = "YOUR TURN — ANSWER OUT LOUD"
+            badge_bg = (235, 85, 25)
+        elif sub_type == "recall_model_answer":
+            main_label = "MODEL ANSWER"
+            badge_bg = (22, 163, 74)
+        else:
+            main_label = "Listen" if is_speech else "Your turn"
+            badge_bg = (42, 140, 80) if is_speech else (235, 85, 25)
         b_bbox = self.font_badge.getbbox(main_label)
         bw = (b_bbox[2] - b_bbox[0]) + 40
         bh = (b_bbox[3] - b_bbox[1]) + 24
@@ -260,12 +271,13 @@ class ReelsRenderer:
             )
             cx += w_w + space_w
 
+        is_recall_dimmed = sub_type == "recall_user_turn"
         total_card_h = (cy - card_y0) + text_line_h + 50
         draw.rounded_rectangle(
             [card_x0, card_y0, card_x1, card_y0 + total_card_h],
             radius=24,
-            fill=(255, 255, 255, 185),
-            outline=(255, 255, 255, 220),
+            fill=(255, 255, 255, 145 if is_recall_dimmed else 185),
+            outline=(255, 255, 255, 190 if is_recall_dimmed else 220),
             width=2,
         )
 
@@ -292,7 +304,10 @@ class ReelsRenderer:
                 is_stress = c_w in stress_clean_set
 
                 if not is_speech:
-                    col = stress_color if is_stress else (32, 28, 26)
+                    if is_recall_dimmed:
+                        col = (195, 120, 55) if is_stress else (85, 75, 70)
+                    else:
+                        col = stress_color if is_stress else (32, 28, 26)
                     draw.text((wx, wy), w_str, font=font, fill=col)
                 else:
                     if g_idx == active_w_idx:
@@ -326,6 +341,15 @@ class ReelsRenderer:
             fill_w = int(round(pw * frac))
             if fill_w > 0:
                 draw.rounded_rectangle([px, bar_y, px + fill_w, bar_y + ph], radius=ph // 2, fill=fill_col + (240,))
+            if sub_type == "recall_user_turn":
+                sec_lbl = f"{max(1, int(math.ceil(rem)))}s"
+                draw.text(
+                    (self.width // 2, bar_y + ph + 24),
+                    sec_lbl,
+                    font=self.font_badge,
+                    fill=(255, 255, 255, 240),
+                    anchor="mm",
+                )
         else:
             num_bars = 40
             bar_w = 8

@@ -24,6 +24,7 @@ from shadowing_pipeline.core.schema import (
     DialogueSegment,
     FreeAnswerSegment,
     NarrationSegment,
+    RecallPromptSegment,
     SectionTitleSegment,
     ShadowPairSegment,
     ShadowScript,
@@ -208,6 +209,21 @@ class TimelineBuilder:
             return cfg.get("voice_id", target_role), float(cfg.get("speed", 0.92))
 
         return target_role, 0.92
+
+    def _get_audio(
+        self, spoken_text: str, voice: str, speed: float, tts_style: Optional[str] = None
+    ) -> Tuple[str, List[Dict], float]:
+        """Calls audio_provider.get_audio_and_transcription, passing tts_style when supported."""
+        if tts_style:
+            try:
+                return self.audio_provider.get_audio_and_transcription(
+                    spoken_text, voice=voice, speed=speed, tts_style=tts_style
+                )
+            except TypeError:
+                pass
+        return self.audio_provider.get_audio_and_transcription(
+            spoken_text, voice=voice, speed=speed
+        )
 
     def calc_shadow_pause(self, audio_dur: float, text: str = "") -> float:
         """Calculates learner response pause based on audio length.
@@ -646,6 +662,119 @@ class TimelineBuilder:
                         events.append(silence_ev)
                         current_time += pause_dur
                         event_id += 1
+
+            # -----------------------------------------------------------------
+            # 4b. RECALL PROMPT (Phase 1: Speaker A listen -> Phase 2: User turn -> Phase 3: Model answer)
+            # -----------------------------------------------------------------
+            elif isinstance(segment, RecallPromptSegment):
+                line_a = segment.lines[0]
+                line_b = segment.lines[1]
+                seg_tts_style = getattr(segment, "tts_style", None)
+
+                # Phase 1: Speaker A prompt (played once + 0.3s buffer)
+                disp_a = line_a.text.strip()
+                spoken_a_raw = line_a.spoken.strip() if line_a.spoken else disp_a
+                spoken_a = apply_pronunciation(spoken_a_raw, self.pronunciation_dict)
+                voice_a, speed_a = self.resolve_voice_info(line_a.voice, "speaker_a")
+                speaker_a_name = self.voices_config.get("speaker_a", {}).get("name", "Speaker A")
+                a_path, a_raw_timings, dur_a = self._get_audio(
+                    spoken_a, voice=voice_a, speed=speed_a, tts_style=seg_tts_style
+                )
+                a_timings = align_script_words(disp_a, a_raw_timings, dur_a)
+
+                ev_p1 = TimelineEvent(
+                    event_id=event_id,
+                    segment_id=f"{seg_id}_P1",
+                    event_type="SPEECH",
+                    type="speech",
+                    sub_type="recall_prompt_listen",
+                    start_time=round(current_time, 3),
+                    end_time=round(current_time + dur_a, 3),
+                    duration=round(dur_a, 3),
+                    text=disp_a,
+                    spoken_text=spoken_a,
+                    voice=voice_a,
+                    speed=speed_a,
+                    speaker=speaker_a_name,
+                    badge_text="QUICK TEST",
+                    part_label=active_part_label,
+                    stress_words=getattr(line_a, "stress", None),
+                    scene_description=active_scene,
+                    speaker_side="left",
+                    audio_path=a_path,
+                    word_timings=a_timings,
+                )
+                events.append(ev_p1)
+                current_time += dur_a + 0.3
+                event_id += 1
+
+                # Phase 2: Dynamic user speaking turn (Speaker B text strictly hidden!)
+                disp_b = line_b.text.strip()
+                spoken_b_raw = line_b.spoken.strip() if line_b.spoken else disp_b
+                spoken_b = apply_pronunciation(spoken_b_raw, self.pronunciation_dict)
+                b_word_count = len(spoken_b.split())
+                pause_dur = round(max(3.0, min(4.5, b_word_count * 0.42 + 1.0)), 3)
+
+                ev_p2 = TimelineEvent(
+                    event_id=event_id,
+                    segment_id=f"{seg_id}_P2",
+                    event_type="SILENCE",
+                    type="silence",
+                    sub_type="recall_user_turn",
+                    start_time=round(current_time, 3),
+                    end_time=round(current_time + pause_dur, 3),
+                    duration=pause_dur,
+                    text=disp_a,
+                    spoken_text="",
+                    voice=voice_a,
+                    speed=speed_a,
+                    speaker=speaker_a_name,
+                    badge_text="YOUR TURN — ANSWER OUT LOUD",
+                    part_label=active_part_label,
+                    stress_words=getattr(line_a, "stress", None),
+                    scene_description=active_scene,
+                    speaker_side="left",
+                    audio_path=None,
+                    word_timings=a_timings,
+                    pause_countdown_total=pause_dur,
+                )
+                events.append(ev_p2)
+                current_time += pause_dur
+                event_id += 1
+
+                # Phase 3: Speaker B model answer (played once + 0.5s trailing beat)
+                voice_b, speed_b = self.resolve_voice_info(line_b.voice, "speaker_b")
+                speaker_b_name = self.voices_config.get("speaker_b", {}).get("name", "Speaker B")
+                b_path, b_raw_timings, dur_b = self._get_audio(
+                    spoken_b, voice=voice_b, speed=speed_b, tts_style=seg_tts_style
+                )
+                b_timings = align_script_words(disp_b, b_raw_timings, dur_b)
+
+                ev_p3 = TimelineEvent(
+                    event_id=event_id,
+                    segment_id=f"{seg_id}_P3",
+                    event_type="SPEECH",
+                    type="speech",
+                    sub_type="recall_model_answer",
+                    start_time=round(current_time, 3),
+                    end_time=round(current_time + dur_b, 3),
+                    duration=round(dur_b, 3),
+                    text=disp_b,
+                    spoken_text=spoken_b,
+                    voice=voice_b,
+                    speed=speed_b,
+                    speaker=speaker_b_name,
+                    badge_text="MODEL ANSWER",
+                    part_label=active_part_label,
+                    stress_words=getattr(line_b, "stress", None),
+                    scene_description=active_scene,
+                    speaker_side="right",
+                    audio_path=b_path,
+                    word_timings=b_timings,
+                )
+                events.append(ev_p3)
+                current_time += dur_b + 0.5
+                event_id += 1
 
             # -----------------------------------------------------------------
             # 5. DIALOGUE (Listen only, no repeat, no learner silence)

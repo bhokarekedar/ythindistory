@@ -139,15 +139,41 @@ def map_to_gemini_voice(voice: str) -> Tuple[str, str]:
     return v, female_style
 
 
-def compute_audio_hash(text: str, voice: str, speed: float = 0.92, provider: Optional[str] = None) -> str:
-    """Deterministic hash for a sentence, voice, speed, and provider."""
+ANTI_WHISPER_GUARD = (
+    "Speak in a full, clear studio voice at steady teaching volume. "
+    "Never whisper, mumble, or drop volume at the end of sentences."
+)
+
+
+def build_gemini_style(base_style: str, tts_style: Optional[str] = None) -> str:
+    """Combines permanent anti-whisper guard with optional segment tts_style and role base_style."""
+    parts: List[str] = []
+    combined_check = f"{tts_style or ''} {base_style or ''}".lower()
+    if "never whisper" not in combined_check:
+        parts.append(ANTI_WHISPER_GUARD)
+    if tts_style and tts_style.strip():
+        parts.append(tts_style.strip())
+    if base_style and base_style.strip():
+        parts.append(base_style.strip())
+    return " ".join(parts)
+
+
+def compute_audio_hash(
+    text: str,
+    voice: str,
+    speed: float = 0.92,
+    provider: Optional[str] = None,
+    tts_style: Optional[str] = None,
+) -> str:
+    """Deterministic hash for a sentence, voice, speed, style, and provider."""
     active_provider = provider or get_tts_provider()
     if active_provider == "kokoro":
         resolved_voice, _ = map_to_kokoro_voice(voice)
         key = f"kokoro::{resolved_voice}::{speed:.2f}::{text.strip()}"
     else:
         resolved_voice, style = map_to_gemini_voice(voice)
-        key = f"gemini::{resolved_voice}::{style}::{speed:.2f}::{text.strip()}"
+        full_style = build_gemini_style(style, tts_style=tts_style)
+        key = f"gemini::{resolved_voice}::{full_style}::{speed:.2f}::{text.strip()}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
@@ -166,7 +192,7 @@ class AudioProvider:
         self.custom_transcribe = custom_transcribe
 
     def get_audio_and_transcription(
-        self, text: str, voice: str = "af_heart", speed: float = 0.8
+        self, text: str, voice: str = "af_heart", speed: float = 0.8, tts_style: Optional[str] = None
     ) -> Tuple[str, List[Dict], float]:
         """Returns (audio_path, word_timings, duration_seconds).
 
@@ -174,7 +200,7 @@ class AudioProvider:
         word_timings: list of {"word": str, "start": float, "end": float}
         """
         text = text.strip()
-        h = compute_audio_hash(text, voice, speed)
+        h = compute_audio_hash(text, voice, speed, tts_style=tts_style)
         cached_wav = self.cache_dir / f"{h}.wav"
         cached_meta = self.cache_dir / f"{h}.json"
 
@@ -192,7 +218,7 @@ class AudioProvider:
             # Ensure standard WAV format (44100Hz, mono, 16-bit PCM)
             self._normalize_audio(raw_audio_path, str(cached_wav))
         else:
-            self._default_tts(text, voice, str(cached_wav), speed=speed)
+            self._default_tts(text, voice, str(cached_wav), speed=speed, tts_style=tts_style)
 
         duration = self._get_audio_duration(str(cached_wav))
 
@@ -280,12 +306,15 @@ class AudioProvider:
             logging.error(f"Kokoro TTS generation error: {e}")
             return False
 
-    def _gemini_tts(self, text: str, voice: str, dst_wav: str, speed: float = 1.0) -> bool:
+    def _gemini_tts(
+        self, text: str, voice: str, dst_wav: str, speed: float = 1.0, tts_style: Optional[str] = None
+    ) -> bool:
         """Generate high-quality neural speech using Gemini TTS (default)."""
         try:
             import tempfile
 
-            gemini_voice, style = map_to_gemini_voice(voice)
+            gemini_voice, base_style = map_to_gemini_voice(voice)
+            style = build_gemini_style(base_style, tts_style=tts_style)
             print(f"  [Shadowing GeminiTTS] Synthesizing ({gemini_voice}, {speed:.2f}x): {text[:60]}...", flush=True)
             with tempfile.TemporaryDirectory() as tmpdir:
                 tts = get_gemini_tts_client(tmpdir)
@@ -306,7 +335,9 @@ class AudioProvider:
             logging.error(f"Gemini TTS generation error: {e}")
             return False
 
-    def _default_tts(self, text: str, voice: str, dst_wav: str, speed: float = 0.8):
+    def _default_tts(
+        self, text: str, voice: str, dst_wav: str, speed: float = 0.8, tts_style: Optional[str] = None
+    ):
         """Built-in TTS: uses Gemini TTS by default, or Kokoro when TTS_PROVIDER=kokoro."""
         provider = get_tts_provider()
         if provider == "kokoro":
@@ -315,7 +346,7 @@ class AudioProvider:
                 raise RuntimeError(f"Kokoro TTS failed to generate audio for text: '{text}'")
             return
 
-        success = self._gemini_tts(text, voice, dst_wav, speed=speed)
+        success = self._gemini_tts(text, voice, dst_wav, speed=speed, tts_style=tts_style)
         if not success:
             raise RuntimeError(f"Gemini TTS failed to generate audio for text: '{text}'")
 

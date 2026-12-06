@@ -32,6 +32,10 @@ DEFAULT_STYLE = (
 )
 DEFAULT_REQUEST_DELAY_SECONDS = 21.0  # ~3 RPM per key -> ~9 RPM across 3 keys
 DEFAULT_MAX_WORDS_PER_CHUNK = 550
+ANTI_WHISPER_GUARD = (
+    "Speak in a full, clear studio voice at steady teaching volume. "
+    "Never whisper, mumble, or drop volume at the end of sentences."
+)
 
 DEFAULT_VOICE_PROFILES: Dict[str, Dict[str, str]] = {
     "teacher": {
@@ -412,6 +416,8 @@ class GeminiTTS:
         separately via `system_instruction`.
         """
         effective_style = (style or self.style).strip()
+        if "never whisper" not in effective_style.lower():
+            effective_style = f"{ANTI_WHISPER_GUARD} {effective_style}".strip()
         interactions_gen_cfg = self._build_interactions_generation_config(
             effective_style,
             voice_name=voice_name,

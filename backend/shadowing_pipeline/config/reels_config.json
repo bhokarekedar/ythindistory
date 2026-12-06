@@ -59,7 +59,7 @@
     "SIM": "sim"
   },
   "reels": {
-    "max_duration_seconds": 60.0,
+    "max_duration_seconds": 165.0,
     "hook_color": [255, 235, 100],
     "channel_name": "Shadow English Daily",
     "logo_path": "assets/images/logo.png",

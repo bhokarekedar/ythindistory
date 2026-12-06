@@ -57,6 +57,7 @@ class NarrationSegment(BaseModel):
     spoken: Optional[str] = None
     voice: Optional[str] = None
     stress: Optional[List[str]] = None
+    tts_style: Optional[str] = None
 
 
 class SectionTitleSegment(BaseModel):
@@ -67,6 +68,7 @@ class SectionTitleSegment(BaseModel):
     chapter: Optional[bool] = False
     voice: Optional[str] = None
     scene: Optional[str] = None
+    tts_style: Optional[str] = None
 
 
 class ShadowSegment(BaseModel):
@@ -79,6 +81,7 @@ class ShadowSegment(BaseModel):
     pause_seconds: Optional[float] = None
     buffer_seconds: Optional[float] = None
     stress: Optional[List[str]] = None
+    tts_style: Optional[str] = None
 
 
 class ShadowPairLine(BaseModel):
@@ -93,6 +96,18 @@ class ShadowPairSegment(BaseModel):
     type: Literal["shadow_pair"]
     lines: List[ShadowPairLine] = Field(min_length=2, description="At least two lines for the exchange")
     repeat: Optional[int] = Field(default=None, ge=1, le=10)
+    tts_style: Optional[str] = None
+
+
+class RecallPromptSegment(BaseModel):
+    id: str = Field(min_length=1, description="Unique segment ID")
+    type: Literal["recall_prompt"]
+    tts_style: Optional[str] = None
+    lines: List[ShadowPairLine] = Field(
+        min_length=2,
+        max_length=2,
+        description="Exactly two lines: lines[0] is speaker_a prompt, lines[1] is speaker_b model answer",
+    )
 
 
 class DialogueSegment(BaseModel):
@@ -104,6 +119,7 @@ class DialogueSegment(BaseModel):
     spoken: Optional[str] = None
     voice: Optional[str] = None
     stress: Optional[List[str]] = None
+    tts_style: Optional[str] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -125,6 +141,7 @@ class FreeAnswerSegment(BaseModel):
     voice: Optional[str] = None
     pause_seconds: Optional[float] = None
     stress: Optional[List[str]] = None
+    tts_style: Optional[str] = None
 
 
 SegmentUnion = Union[
@@ -132,6 +149,7 @@ SegmentUnion = Union[
     SectionTitleSegment,
     ShadowSegment,
     ShadowPairSegment,
+    RecallPromptSegment,
     DialogueSegment,
     FreeAnswerSegment,
 ]
@@ -359,6 +377,7 @@ def validate_script_full(
         "section_title",
         "shadow",
         "shadow_pair",
+        "recall_prompt",
         "dialogue",
         "free_answer",
     }
@@ -395,20 +414,22 @@ def validate_script_full(
                 continue
 
             # 3. Empty text check
-            if seg_type == "shadow_pair":
+            if seg_type in ("shadow_pair", "recall_prompt"):
                 lines = seg.get("lines", [])
-                if not isinstance(lines, list) or len(lines) < 2:
+                expected_exact = seg_type == "recall_prompt"
+                if not isinstance(lines, list) or len(lines) < 2 or (expected_exact and len(lines) != 2):
+                    req_msg = "exactly 2 lines" if expected_exact else "at least 2 lines"
                     errors.append(
-                        f"Segment '{seg_id}' (shadow_pair) must contain at least 2 lines, found {len(lines) if isinstance(lines, list) else 0}."
+                        f"Segment '{seg_id}' ({seg_type}) must contain {req_msg}, found {len(lines) if isinstance(lines, list) else 0}."
                     )
                 else:
                     for l_idx, line in enumerate(lines):
                         if not isinstance(line, dict) or not line.get("text", "").strip():
-                            errors.append(f"Segment '{seg_id}' (shadow_pair) line #{l_idx} has empty text.")
+                            errors.append(f"Segment '{seg_id}' ({seg_type}) line #{l_idx} has empty text.")
                         l_voice = line.get("voice") if isinstance(line, dict) else None
                         if l_voice and l_voice not in known_roles:
                             errors.append(
-                                f"Segment '{seg_id}' (shadow_pair) line #{l_idx} has unknown voice role '{l_voice}'."
+                                f"Segment '{seg_id}' ({seg_type}) line #{l_idx} has unknown voice role '{l_voice}'."
                             )
             elif seg_type == "dialogue" and isinstance(seg.get("lines"), list) and len(seg.get("lines")) > 0:
                 lines = seg.get("lines", [])
