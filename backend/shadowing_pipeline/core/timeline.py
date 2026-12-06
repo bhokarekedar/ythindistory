@@ -281,6 +281,99 @@ class TimelineBuilder:
         p_max = float(self.free_answer_timing.get("max_pause_seconds", 15.0))
         return round(min(max(audio_dur * pf, p_min), p_max), 3)
 
+    def prefetch_script_audio(self, script: ShadowScript, preview: bool = False) -> int:
+        """
+        Pre-scans all segments in `script`, clubs uncached lines by speaker/voice/speed/style
+        (e.g. all Teacher lines together, all Speaker A lines together, all Speaker B lines together),
+        and populates `audio_provider` cache via `prefetch_batch` before `build_timeline` runs.
+        """
+        prefetch_fn = getattr(self.audio_provider, "prefetch_batch", None)
+        if not callable(prefetch_fn):
+            return 0
+
+        segments = script.segments[:4] if preview else script.segments
+        items: List[Dict[str, Any]] = []
+
+        def _role_from_voice(v_str: str, fallback: str = "teacher") -> str:
+            vl = (v_str or "").lower().strip()
+            if "speaker_b" in vl or vl.endswith("_b") or vl == "b" or "alex" in vl:
+                return "speaker_b"
+            if "speaker_a" in vl or vl.endswith("_a") or vl == "a" or "emma" in vl:
+                return "speaker_a"
+            return fallback
+
+        for seg in segments:
+            seg_tts_style = getattr(seg, "tts_style", None)
+            if isinstance(seg, NarrationSegment):
+                v_id, spd = self.resolve_voice_info(seg.voice, "teacher")
+                for chunk_text in self._split_narration_chunks(seg.text):
+                    spoken_raw = (seg.spoken if len(chunk_text) == len(seg.text.strip()) else chunk_text) or chunk_text
+                    items.append({
+                        "text": apply_pronunciation(spoken_raw, self.pronunciation_dict),
+                        "voice": v_id, "speed": spd, "tts_style": seg_tts_style, "is_teacher": True,
+                    })
+            elif isinstance(seg, ShadowSegment):
+                rep = int(seg.repeat or self.default_repeat)
+                role = _role_from_voice(str(seg.voice or ""), "teacher")
+                v_id, base_spd = self.resolve_voice_info(seg.voice, role)
+                spoken_raw = seg.spoken.strip() if seg.spoken else seg.text.strip()
+                spoken_txt = apply_pronunciation(spoken_raw, self.pronunciation_dict)
+                for r in range(1, rep + 1):
+                    sf = float(self.repeat_speed_factors[(r - 1) % len(self.repeat_speed_factors)]) if self.repeat_speed_factors else 1.0
+                    items.append({
+                        "text": spoken_txt, "voice": v_id, "speed": round(base_spd * sf, 2),
+                        "tts_style": seg_tts_style, "is_teacher": False,
+                    })
+            elif isinstance(seg, ShadowPairSegment):
+                rep = int(seg.repeat or self.default_repeat)
+                for l_idx, line in enumerate(seg.lines):
+                    def_role = _role_from_voice(str(line.voice or ""), "speaker_b" if (l_idx % 2 != 0) else "speaker_a")
+                    v_id, base_spd = self.resolve_voice_info(line.voice, def_role)
+                    spoken_raw = line.spoken.strip() if line.spoken else line.text.strip()
+                    spoken_txt = apply_pronunciation(spoken_raw, self.pronunciation_dict)
+                    for r in range(1, rep + 1):
+                        sf = float(self.repeat_speed_factors[(r - 1) % len(self.repeat_speed_factors)]) if self.repeat_speed_factors else 1.0
+                        items.append({
+                            "text": spoken_txt, "voice": v_id, "speed": round(base_spd * sf, 2),
+                            "tts_style": seg_tts_style, "is_teacher": False,
+                        })
+            elif isinstance(seg, RecallPromptSegment):
+                for idx_l, def_role in ((0, "speaker_a"), (1, "speaker_b")):
+                    line = seg.lines[idx_l]
+                    v_id, spd = self.resolve_voice_info(line.voice, def_role)
+                    spoken_raw = line.spoken.strip() if line.spoken else line.text.strip()
+                    items.append({
+                        "text": apply_pronunciation(spoken_raw, self.pronunciation_dict),
+                        "voice": v_id, "speed": spd, "tts_style": seg_tts_style, "is_teacher": False,
+                    })
+            elif isinstance(seg, DialogueSegment):
+                if seg.lines:
+                    for l_idx, line in enumerate(seg.lines):
+                        def_role = _role_from_voice(str(line.voice or ""), "speaker_b" if (l_idx % 2 != 0) else "speaker_a")
+                        v_id, spd = self.resolve_voice_info(line.voice, def_role)
+                        spoken_raw = (line.spoken or line.text or "").strip()
+                        items.append({
+                            "text": apply_pronunciation(spoken_raw, self.pronunciation_dict),
+                            "voice": v_id, "speed": spd, "tts_style": seg_tts_style, "is_teacher": False,
+                        })
+                else:
+                    def_role = _role_from_voice(str(seg.voice or getattr(seg, "speaker", "") or ""), "speaker_a")
+                    v_id, spd = self.resolve_voice_info(seg.voice, def_role)
+                    spoken_raw = (seg.spoken or seg.text or "").strip()
+                    items.append({
+                        "text": apply_pronunciation(spoken_raw, self.pronunciation_dict),
+                        "voice": v_id, "speed": spd, "tts_style": seg_tts_style, "is_teacher": False,
+                    })
+            elif isinstance(seg, FreeAnswerSegment):
+                v_id, spd = self.resolve_voice_info(seg.voice, "teacher")
+                spoken_raw = seg.spoken.strip() if seg.spoken else seg.text.strip()
+                items.append({
+                    "text": apply_pronunciation(spoken_raw, self.pronunciation_dict),
+                    "voice": v_id, "speed": spd, "tts_style": seg_tts_style, "is_teacher": True,
+                })
+
+        return prefetch_fn(items)
+
     def _split_narration_chunks(self, text: str) -> List[str]:
         """Splits long narration text (>25 words) into 1-2 sentence caption chunks."""
         words = text.strip().split()

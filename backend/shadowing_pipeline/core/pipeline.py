@@ -190,8 +190,9 @@ class ShadowingVideoPipeline:
             print(f"ℹ️ Video renderer proceeding (YouTube metadata auto-adapted: {val_err})")
         print(f"✅ Script validated: '{script.title}' ({len(script.segments)} segments)")
 
-        # 2. Build Timeline
+        # 2. Build Timeline (pre-batch uncached TTS by speaker/voice first)
         print(f"🎙️ [Shadowing] Audio is generating (preview={preview})...", flush=True)
+        self.timeline_builder.prefetch_script_audio(script, preview=preview)
         events = self.timeline_builder.build_timeline(script, preview=preview)
         total_duration = events[-1].end_time if events else 0.0
         print(
@@ -338,18 +339,12 @@ class ShadowingVideoPipeline:
                 print(f"⚠️ Auto-upload to YouTube encountered an error: {e}")
                 result_dict["youtube_upload_error"] = str(e)
 
-        # 7. Automatically clean up intermediate audio cache & temp files to free disk space
+        # 7. Clean up temporary render files (preserve assets/audio_cache for quota reuse)
         try:
             import shutil
             if temp_dir.exists():
                 shutil.rmtree(temp_dir, ignore_errors=True)
                 print(f"🗑️ Cleaned up temporary audio files: {temp_dir}")
-            cache_dir = getattr(self.audio_provider, "cache_dir", None)
-            if cache_dir and cache_dir.exists():
-                for item in cache_dir.iterdir():
-                    if item.is_file():
-                        item.unlink(missing_ok=True)
-                print(f"🗑️ Cleaned up audio cache: {cache_dir}")
         except Exception as cleanup_err:
             print(f"⚠️ Note: Error during post-render cache cleanup: {cleanup_err}")
 

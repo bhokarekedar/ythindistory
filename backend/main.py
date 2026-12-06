@@ -769,6 +769,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
                 request_delay_seconds=request_delay,
                 max_words_per_chunk=max_words,
                 language_code=tts_lang_code,
+                cache_dir=os.path.join(os.path.dirname(__file__), "temp", ".tts_cache"),
             )
 
         sync = AudioSynchronizer(

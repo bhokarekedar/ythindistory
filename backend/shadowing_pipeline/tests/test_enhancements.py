@@ -1313,6 +1313,115 @@ class TestSpeakerBadgeAndPartCounterFixes(unittest.TestCase):
             img = ve.render_frame(ev, 0.2, np.zeros(52, dtype=np.float32), is_speech=is_spk)
             self.assertEqual(img.size, (1920, 1080))
 
+    def test_prefetch_batch_clubs_by_speaker_and_preserves_conversational_order(self):
+        """Verify interleaved Teacher/Speaker A/Speaker B lines are clubbed per voice (3 calls) and played in order."""
+        import os, tempfile, wave
+        from unittest.mock import patch
+        import numpy as np
+        from shadowing_pipeline.core.audio_provider import AudioProvider
+        from shadowing_pipeline.core.schema import parse_and_validate_script
+        from shadowing_pipeline.core.timeline import TimelineBuilder
+
+        script_data = {
+            "title": "Batch Order Test",
+            "segments": [
+                {"id": "n1", "type": "narration", "text": "Teacher line one."},
+                {"id": "d1", "type": "dialogue", "lines": [
+                    {"voice": "speaker_a", "text": "Speaker A line one."},
+                    {"voice": "speaker_b", "text": "Speaker B line one."},
+                ]},
+                {"id": "n2", "type": "narration", "text": "Teacher line two."},
+                {"id": "r1", "type": "recall_prompt", "lines": [
+                    {"voice": "speaker_a", "text": "Speaker A line two."},
+                    {"voice": "speaker_b", "text": "Speaker B line two."},
+                ]},
+            ],
+        }
+        parsed = parse_and_validate_script(script_data, require_youtube=False)
+
+        synth_calls = []
+
+        class FakeGeminiClient:
+            def _synthesize_chunk(self, text, style=None, voice_name=None, temperature=None, language_code=None):
+                parts = text.split("\n\n<pause>\n<pause>\n\n")
+                synth_calls.append((voice_name, len(parts)))
+                # Build synthetic 24kHz PCM with 0.4s silence gaps between parts
+                sr = 24000
+                tone = (np.sin(2 * np.pi * 220 * np.linspace(0, 0.6, int(0.6 * sr), endpoint=False)) * 8000).astype(np.int16)
+                sil = np.zeros(int(0.5 * sr), dtype=np.int16)
+                pcm_arr = []
+                for idx_p in range(len(parts)):
+                    if idx_p > 0:
+                        pcm_arr.append(sil)
+                    pcm_arr.append(tone)
+                return np.concatenate(pcm_arr).tobytes(), "audio/pcm"
+
+            def _to_pcm_bytes(self, audio_bytes, mime_type):
+                return audio_bytes
+
+            def _split_pcm_by_silence(self, pcm_data, expected_parts):
+                from core.tts import GeminiTTS
+                return GeminiTTS._split_pcm_by_silence(None, pcm_data, expected_parts)
+
+            def _save_pcm_as_wav(self, pcm_data, path):
+                with wave.open(path, "wb") as wf:
+                    wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(24000)
+                    wf.writeframes(pcm_data)
+
+        with tempfile.TemporaryDirectory() as td:
+            ap = AudioProvider(cache_dir=td, custom_transcribe=lambda p: [{"word": "ok", "start": 0.0, "end": 0.5}])
+            tb = TimelineBuilder(ap)
+            tb.voices_config = {
+                "teacher": {"voice_id": "Despina", "speed": 0.8},
+                "speaker_a": {"voice_id": "Sulafat", "speed": 0.8},
+                "speaker_b": {"voice_id": "Iapetus", "speed": 0.8},
+            }
+            with patch("shadowing_pipeline.core.audio_provider.get_tts_provider", return_value="gemini"), \
+                 patch("shadowing_pipeline.core.audio_provider.get_gemini_tts_client", return_value=FakeGeminiClient()):
+                cached_cnt = tb.prefetch_script_audio(parsed)
+                self.assertEqual(cached_cnt, 6)
+                # Exactly 3 API calls (1 per voice, 2 lines each) instead of 6!
+                self.assertEqual(sorted(synth_calls), [("Despina", 2), ("Iapetus", 2), ("Sulafat", 2)])
+
+                # build_timeline hits cache in exact conversational order with 0 extra API calls
+                events = tb.build_timeline(parsed)
+                self.assertEqual(len(synth_calls), 3)
+                speech_evs = [e for e in events if e.type == "speech"]
+                self.assertEqual(
+                    [e.voice for e in speech_evs],
+                    ["Despina", "Sulafat", "Iapetus", "Despina", "Sulafat", "Iapetus"],
+                )
+
+    def test_acoustic_split_verification_rejects_natural_pause_collision(self):
+        """Verify _verify_slice_matches_text rejects mismatched/truncated slices so bad splits fall back."""
+        from shadowing_pipeline.core.audio_provider import AudioProvider
+
+        expected = "The killer never left the building."
+        good_timings = [
+            {"word": "The", "start": 0.0, "end": 0.2},
+            {"word": "killer", "start": 0.2, "end": 0.5},
+            {"word": "never", "start": 0.5, "end": 0.8},
+            {"word": "left", "start": 0.8, "end": 1.0},
+            {"word": "the", "start": 1.0, "end": 1.1},
+            {"word": "building.", "start": 1.1, "end": 1.5},
+        ]
+        # Half-sentence split (e.g. collided on internal period)
+        truncated_timings = [
+            {"word": "The", "start": 0.0, "end": 0.2},
+            {"word": "killer", "start": 0.2, "end": 0.5},
+        ]
+        # Wrong line merged
+        wrong_timings = [
+            {"word": "Hello", "start": 0.0, "end": 0.3},
+            {"word": "welcome", "start": 0.3, "end": 0.6},
+            {"word": "back", "start": 0.6, "end": 0.9},
+            {"word": "to", "start": 0.9, "end": 1.0},
+            {"word": "class.", "start": 1.0, "end": 1.4},
+        ]
+        self.assertTrue(AudioProvider._verify_slice_matches_text(expected, good_timings))
+        self.assertFalse(AudioProvider._verify_slice_matches_text(expected, truncated_timings))
+        self.assertFalse(AudioProvider._verify_slice_matches_text(expected, wrong_timings))
+
 
 if __name__ == "__main__":
     unittest.main()

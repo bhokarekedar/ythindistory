@@ -137,6 +137,7 @@ class GeminiTTS:
         request_delay_seconds: Optional[float] = None,
         max_words_per_chunk: int = DEFAULT_MAX_WORDS_PER_CHUNK,
         language_code: Optional[str] = None,
+        cache_dir: Optional[str] = None,
     ):
         self.output_dir = output_dir
         self.voice_name = voice_name or os.environ.get("GEMINI_TTS_VOICE") or DEFAULT_VOICE_NAME
@@ -205,7 +206,7 @@ class GeminiTTS:
         self._exhausted_pairs: set = set()
         self.client: genai.Client = self._clients[0]
         self._last_request_times: Dict[int, float] = {}
-        self._cache_dir = os.path.join(self.output_dir, ".tts_cache")
+        self._cache_dir = cache_dir or os.path.join(self.output_dir, ".tts_cache")
         os.makedirs(self.output_dir, exist_ok=True)
         os.makedirs(self._cache_dir, exist_ok=True)
 
@@ -735,6 +736,51 @@ class GeminiTTS:
         slices.append(last_part)
         return slices
 
+    @staticmethod
+    def _verify_batch_slices(
+        batch_texts: List[str],
+        slices: List[bytes],
+        language_code: Optional[str] = None,
+    ) -> bool:
+        """Acoustically verifies split PCM slices match expected English segment texts via faster-whisper."""
+        if not language_code or not str(language_code).lower().startswith("en"):
+            return True
+        try:
+            from shadowing_pipeline.core.audio_provider import AudioProvider, get_whisper_model
+            import tempfile
+        except Exception:
+            return True
+
+        model = get_whisper_model()
+        if model is None:
+            return True
+
+        with tempfile.TemporaryDirectory() as td:
+            for idx_s, (expected_text, slice_pcm) in enumerate(zip(batch_texts, slices)):
+                tmp_wav = os.path.join(td, f"verify_{idx_s}.wav")
+                with wave.open(tmp_wav, "wb") as wf:
+                    wf.setnchannels(GEMINI_TTS_CHANNELS)
+                    wf.setsampwidth(GEMINI_TTS_SAMPWIDTH)
+                    wf.setframerate(GEMINI_TTS_RATE)
+                    wf.writeframes(slice_pcm)
+                try:
+                    segs, _ = model.transcribe(tmp_wav, word_timestamps=True, language="en")
+                    words = [
+                        {"word": w.word.strip()}
+                        for seg in segs
+                        for w in seg.words
+                        if w.word.strip()
+                    ]
+                except Exception:
+                    return True
+                if not AudioProvider._verify_slice_matches_text(expected_text, words):
+                    print(
+                        f"  [GeminiTTS] Acoustic verification failed on slice {idx_s + 1} "
+                        f"('{expected_text[:40]}...'); falling back to per-segment synthesis."
+                    )
+                    return False
+        return True
+
     def generate_batch_audio(
         self,
         items: List[
@@ -767,6 +813,9 @@ class GeminiTTS:
             norm_role = self.normalize_role(raw_role)
             seg_voice, seg_style = self.resolve_role(norm_role, override_style=raw_style)
             out_path = os.path.join(self.output_dir, f"{seg_id:04d}.wav")
+            if os.path.exists(out_path) and os.path.getsize(out_path) > 44:
+                results[seg_id] = out_path
+                continue
 
             cleaned = self._clean_text(raw_text)
             if not cleaned:
@@ -776,7 +825,11 @@ class GeminiTTS:
                 continue
 
             seg_cache_hash = self._compute_cache_hash(
-                cleaned, seg_style, self.model, voice_name=seg_voice
+                cleaned,
+                seg_style,
+                self.model,
+                voice_name=seg_voice,
+                language_code=self.language_code,
             )
             cached_wav = self._get_cached_wav(seg_cache_hash)
             if cached_wav:
@@ -855,7 +908,7 @@ class GeminiTTS:
                     "Multi-speaker conversational dialogue. Follow each speaker's style:\n"
                     + turn_styles
                 )
-                joined_text = "\n\n<pause>\n\n".join(
+                joined_text = "\n\n<pause>\n<pause>\n\n".join(
                     f"{e[2]}: {e[1]}" for e in batch
                 )
                 batch_cache_hash = self._compute_cache_hash(
@@ -887,7 +940,7 @@ class GeminiTTS:
                 # Single-speaker batch (e.g. `teacher` or thriller narrator)
                 batch_voice = batch[0][3]
                 batch_style = batch[0][4]
-                joined_text = "\n\n<pause>\n\n".join(e[1] for e in batch)
+                joined_text = "\n\n<pause>\n<pause>\n\n".join(e[1] for e in batch)
                 batch_cache_hash = self._compute_cache_hash(
                     joined_text, batch_style, self.model, voice_name=batch_voice
                 )
@@ -909,7 +962,14 @@ class GeminiTTS:
                     )
 
             slices = self._split_pcm_by_silence(pcm_data, expected_parts=len(batch))
-            if slices is not None and len(slices) == len(batch):
+            batch_ok = (
+                slices is not None
+                and len(slices) == len(batch)
+                and self._verify_batch_slices(
+                    [e[1] for e in batch], slices, language_code=self.language_code
+                )
+            )
+            if batch_ok:
                 for (seg_id, seg_text, _, seg_voice, seg_style), slice_pcm in zip(batch, slices):
                     out_path = os.path.join(self.output_dir, f"{seg_id:04d}.wav")
                     self._save_pcm_as_wav(slice_pcm, out_path)
@@ -920,7 +980,7 @@ class GeminiTTS:
                     results[seg_id] = out_path
             else:
                 print(
-                    f"  [GeminiTTS] Batch {b_idx} silence split count mismatch; "
+                    f"  [GeminiTTS] Batch {b_idx} silence split or acoustic check failed; "
                     f"falling back to per-segment synthesis for this batch..."
                 )
                 for seg_id, text, norm_role, seg_voice, seg_style in batch:

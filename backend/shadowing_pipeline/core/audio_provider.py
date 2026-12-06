@@ -330,6 +330,179 @@ class AudioProvider:
             logging.error(f"Kokoro TTS generation error: {e}")
             return False
 
+    @staticmethod
+    def _verify_slice_matches_text(expected_text: str, word_timings: List[Dict]) -> bool:
+        """Verifies a split audio slice's Whisper transcript matches its expected line text."""
+        import re
+
+        exp_tokens = [
+            re.sub(r"[^\w]", "", w).lower()
+            for w in expected_text.split()
+            if re.sub(r"[^\w]", "", w)
+        ]
+        got_tokens = [
+            re.sub(r"[^\w]", "", str(w.get("word", ""))).lower()
+            for w in (word_timings or [])
+            if re.sub(r"[^\w]", "", str(w.get("word", "")))
+        ]
+        if len(exp_tokens) < 2:
+            return True
+        if not got_tokens:
+            return False
+        max_len_diff = max(2, int(len(exp_tokens) * 0.35))
+        if abs(len(got_tokens) - len(exp_tokens)) > max_len_diff:
+            return False
+        overlap = len(set(exp_tokens) & set(got_tokens)) / len(set(exp_tokens))
+        return overlap >= 0.50
+
+    def _finalize_wav_to_temp(
+        self, raw_wav: str, text: str, speed: float, dst_wav: str
+    ) -> Tuple[List[Dict], float]:
+        """Normalizes/speeds raw_wav to dst_wav and returns (word_timings, duration)."""
+        if abs(speed - 1.0) >= 0.02 and 0.5 <= speed <= 2.0:
+            cmd = [
+                "ffmpeg", "-y", "-i", raw_wav,
+                "-filter:a", f"atempo={speed:.2f}",
+                "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le",
+                dst_wav,
+            ]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        else:
+            self._normalize_audio(raw_wav, dst_wav)
+
+        duration = self._get_audio_duration(dst_wav)
+        if self.custom_transcribe:
+            word_timings = self.custom_transcribe(dst_wav)
+        else:
+            word_timings = self._transcribe_audio(dst_wav, text, duration)
+        return word_timings, duration
+
+    def prefetch_batch(
+        self,
+        items: List[Dict[str, Any]],
+        max_segments_per_batch: int = 10,
+        max_words_per_batch: int = 450,
+    ) -> int:
+        """
+        Clubs uncached Gemini TTS lines by (voice, speed, style, temperature) regardless of
+        conversational order, synthesizes each speaker group in batched `<pause>` calls,
+        splits by silence, and populates `cache_dir` so `build_timeline` hits cache in order.
+        Returns the number of items cached via batching.
+        """
+        if self.custom_tts or get_tts_provider() != "gemini" or not items:
+            return 0
+
+        import tempfile
+
+        # 1. Deduplicate & filter out already-cached items
+        groups: Dict[Tuple[str, float, str, Optional[float]], List[Dict[str, Any]]] = {}
+        seen_hashes = set()
+        for item in items:
+            text = (item.get("text") or "").strip()
+            if not text:
+                continue
+            voice = item.get("voice") or "teacher"
+            speed = round(float(item.get("speed", 0.8)), 2)
+            tts_style = item.get("tts_style")
+            is_teacher = bool(item.get("is_teacher", False))
+            h = compute_audio_hash(text, voice, speed, tts_style=tts_style, is_teacher=is_teacher)
+            if h in seen_hashes:
+                continue
+            seen_hashes.add(h)
+            if (self.cache_dir / f"{h}.wav").exists() and (self.cache_dir / f"{h}.json").exists():
+                continue
+
+            gemini_voice, base_style = map_to_gemini_voice(voice)
+            full_style = build_gemini_style(base_style, tts_style=tts_style, is_teacher=is_teacher)
+            temp = DEFAULT_TEACHER_TEMPERATURE if is_teacher else None
+            g_key = (gemini_voice, speed, full_style, temp)
+            groups.setdefault(g_key, []).append({"text": text, "speed": speed, "hash": h})
+
+        if not groups:
+            return 0
+
+        cached_count = 0
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tts = get_gemini_tts_client(tmpdir)
+            for (gemini_voice, speed, full_style, temp), entries in groups.items():
+                # Split group into API-safe batches
+                batches: List[List[Dict[str, Any]]] = []
+                cur: List[Dict[str, Any]] = []
+                cur_w = 0
+                for ent in entries:
+                    w = len(ent["text"].split())
+                    if cur and (len(cur) >= max_segments_per_batch or cur_w + w > max_words_per_batch):
+                        batches.append(cur)
+                        cur = []
+                        cur_w = 0
+                    cur.append(ent)
+                    cur_w += w
+                if cur:
+                    batches.append(cur)
+
+                for b_idx, batch in enumerate(batches, start=1):
+                    if len(batch) < 2:
+                        continue
+                    joined_text = "\n\n<pause>\n<pause>\n\n".join(b["text"] for b in batch)
+                    print(
+                        f"  [Shadowing BatchTTS] Synthesizing {gemini_voice} batch {b_idx}/{len(batches)} "
+                        f"({len(batch)} lines, {sum(len(b['text'].split()) for b in batch)} words)...",
+                        flush=True,
+                    )
+                    try:
+                        audio_bytes, mime_type = tts._synthesize_chunk(
+                            joined_text,
+                            style=full_style,
+                            voice_name=gemini_voice,
+                            temperature=temp,
+                            language_code=DEFAULT_LANGUAGE_CODE,
+                        )
+                        pcm_data = tts._to_pcm_bytes(audio_bytes, mime_type)
+                        slices = tts._split_pcm_by_silence(pcm_data, expected_parts=len(batch))
+                        if slices is None or len(slices) != len(batch):
+                            print(
+                                f"  [Shadowing BatchTTS] Silence split mismatch for {gemini_voice} "
+                                f"(expected {len(batch)}); falling back to per-line synthesis.",
+                                flush=True,
+                            )
+                            continue
+
+                        # Stage & acoustically verify all slices before committing to cache_dir
+                        staged = []
+                        split_ok = True
+                        should_verify = (self.custom_transcribe is None) and (get_whisper_model() is not None)
+                        for idx_s, (b_item, slice_pcm) in enumerate(zip(batch, slices)):
+                            raw_slice = os.path.join(tmpdir, f"slice_{b_idx}_{idx_s}.wav")
+                            norm_slice = os.path.join(tmpdir, f"norm_{b_idx}_{idx_s}.wav")
+                            tts._save_pcm_as_wav(slice_pcm, raw_slice)
+                            w_timings, dur = self._finalize_wav_to_temp(
+                                raw_slice, b_item["text"], b_item["speed"], norm_slice
+                            )
+                            if should_verify and not self._verify_slice_matches_text(b_item["text"], w_timings):
+                                print(
+                                    f"  [Shadowing BatchTTS] Acoustic verification failed on slice {idx_s + 1} "
+                                    f"for {gemini_voice} ('{b_item['text'][:40]}...'); falling back to per-line synthesis.",
+                                    flush=True,
+                                )
+                                split_ok = False
+                                break
+                            staged.append((b_item, norm_slice, w_timings, dur))
+
+                        if not split_ok:
+                            continue
+
+                        for b_item, norm_slice, w_timings, dur in staged:
+                            cached_wav = self.cache_dir / f"{b_item['hash']}.wav"
+                            cached_meta = self.cache_dir / f"{b_item['hash']}.json"
+                            shutil.copy2(norm_slice, cached_wav)
+                            with open(cached_meta, "w", encoding="utf-8") as f:
+                                json.dump({"word_timings": w_timings, "duration": dur}, f, indent=2)
+                            cached_count += 1
+                    except Exception as e:
+                        import logging
+                        logging.warning(f"Shadowing BatchTTS failed for {gemini_voice}: {e}")
+        return cached_count
+
     def _gemini_tts(
         self,
         text: str,

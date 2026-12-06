@@ -161,6 +161,7 @@ class ReelsPipeline:
 
             script_proxy = SimpleNamespace(title=reel.title, segments=reel.segments)
             print(f"🎙️ [Reels {idx}/{total}] Audio is generating for '{reel.title}'...", flush=True)
+            self.timeline_builder.prefetch_script_audio(script_proxy, preview=False)
             events = self.timeline_builder.build_timeline(script_proxy, preview=False)
             total_dur = events[-1].end_time if events else 0.0
             durations.append(round(total_dur, 2))
@@ -276,16 +277,7 @@ class ReelsPipeline:
             if progress_callback:
                 progress_callback(idx, total, (idx / total) * 100.0)
 
-        # Clean up intermediate audio cache to free disk space
-        try:
-            cache_dir = getattr(self.audio_provider, "cache_dir", None)
-            if cache_dir and cache_dir.exists():
-                for item in cache_dir.iterdir():
-                    if item.is_file():
-                        item.unlink(missing_ok=True)
-                logger.info("Cleaned up audio cache: %s", cache_dir)
-        except Exception as cleanup_err:
-            logger.warning("Error during Reels audio cache cleanup: %s", cleanup_err)
+        # Preserve audio_cache across runs so retried/repeated lines cost 0 API calls
 
         result: Dict[str, Any] = {
             "reels": rendered_paths,
