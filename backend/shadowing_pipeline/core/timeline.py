@@ -170,13 +170,39 @@ class TimelineBuilder:
         self.chapters: List[Dict[str, Any]] = []
 
     def resolve_voice_info(self, role: Optional[str], default_role: str = "teacher") -> Tuple[str, float]:
-        """Resolves role or voice name into (voice_id, speed)."""
-        target_role = role or default_role
+        """Resolves role, alias, or direct voice name into (voice_id, speed)."""
+        raw = (role or "").strip()
+        raw_l = raw.lower()
+        alias_map = {
+            "teacher": "teacher",
+            "narrator": "teacher",
+            "speaker_a": "speaker_a",
+            "a": "speaker_a",
+            "emma": "speaker_a",
+            "female": "speaker_a",
+            "woman": "speaker_a",
+            "speaker_b": "speaker_b",
+            "b": "speaker_b",
+            "alex": "speaker_b",
+            "male": "speaker_b",
+            "man": "speaker_b",
+        }
+        target_role = alias_map.get(raw_l, raw if raw else default_role)
+
         if target_role in self.voices_config:
             cfg = self.voices_config[target_role]
             return cfg.get("voice_id", "af_bella"), float(cfg.get("speed", 0.92))
 
-        # Fallback to teacher or direct voice name
+        # If caller passed an explicit voice name (e.g. "Charon", "Puck", "Aoede"),
+        # preserve it and inherit speed from default_role instead of overwriting with teacher's voice.
+        if raw:
+            default_speed = float(self.voices_config.get(default_role, {}).get("speed", 0.92))
+            return raw, default_speed
+
+        if default_role in self.voices_config:
+            cfg = self.voices_config[default_role]
+            return cfg.get("voice_id", "af_bella"), float(cfg.get("speed", 0.92))
+
         if "teacher" in self.voices_config:
             cfg = self.voices_config["teacher"]
             return cfg.get("voice_id", target_role), float(cfg.get("speed", 0.92))

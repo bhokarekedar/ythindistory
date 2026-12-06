@@ -130,8 +130,12 @@ def map_to_gemini_voice(voice: str) -> Tuple[str, str]:
         return "Aoede", teacher_style
     if vl in ("speaker_a", "female", "af_heart", "heart", "af_nicole", "af_sarah", "bf_emma", "aoede"):
         return "Aoede", female_style
-    if vl in ("speaker_b", "male", "am_michael", "michael", "am_adam", "bm_george", "alex", "daniel", "achird"):
-        return "Achird", male_style
+    if vl in ("speaker_b", "male", "am_michael", "michael", "am_adam", "bm_george", "alex", "daniel", "charon"):
+        return "Charon", male_style
+    if vl in ("algenib", "puck", "fenrir", "orus"):
+        return v, male_style
+    if vl in ("achird", "erinome", "kore", "zephyr"):
+        return v, female_style
     return v, female_style
 
 

@@ -4,13 +4,13 @@ const BACKEND_BASE = 'http://localhost:8000';
 
 const GEMINI_VOICE_OPTIONS = [
   { id: 'Aoede', name: 'Aoede (US Female - Breezy & Natural / Teacher & Speaker A Default)', accent: 'US 🇺🇸' },
-  { id: 'Achird', name: 'Achird (US Male - Friendly & Conversational / Speaker B Default)', accent: 'US 🇺🇸' },
+  { id: 'Charon', name: 'Charon (US Male - Steady & Conversational / Speaker B Default)', accent: 'US 🇺🇸' },
+  { id: 'Puck', name: 'Puck (US Male - Friendly & Energetic)', accent: 'US 🇺🇸' },
+  { id: 'Algenib', name: 'Algenib (US Male - Deep & Warm)', accent: 'US 🇺🇸' },
   { id: 'Erinome', name: 'Erinome (US Female - Warm & Clear)', accent: 'US 🇺🇸' },
   { id: 'Kore', name: 'Kore (US Female - Crisp & Balanced)', accent: 'US 🇺🇸' },
-  { id: 'Charon', name: 'Charon (US Male - Steady & Informative)', accent: 'US 🇺🇸' },
-  { id: 'Algenib', name: 'Algenib (US Male - Deep & Gravelly)', accent: 'US 🇺🇸' },
   { id: 'Zephyr', name: 'Zephyr (US Female - Bright & Upbeat)', accent: 'US 🇺🇸' },
-  { id: 'Puck', name: 'Puck (US Male - Energetic & Casual)', accent: 'US 🇺🇸' }
+  { id: 'Achird', name: 'Achird (US Female - High & Conversational)', accent: 'US 🇺🇸' }
 ];
 
 const KOKORO_VOICE_OPTIONS = [
@@ -95,11 +95,11 @@ const sampleScript = {
   "settings": {
     "voices": {
       "speaker_a": { "voice_id": "Aoede", "speed": 0.8 },
-      "speaker_b": { "voice_id": "Achird", "speed": 0.8 },
+      "speaker_b": { "voice_id": "Charon", "speed": 0.8 },
       "teacher": { "voice_id": "Aoede", "speed": 0.8 }
     },
     "voice_speaker_a": "Aoede",
-    "voice_speaker_b": "Achird",
+    "voice_speaker_b": "Charon",
     "voice_teacher": "Aoede",
     "speed_speaker_a": 0.8,
     "speed_speaker_b": 0.8,
@@ -350,7 +350,7 @@ export default function EnglishShadowingStudio() {
     }
     if (!voiceId || isKokoroId(voiceId)) {
       if (role === 'speaker_a') return 'Aoede';
-      if (role === 'speaker_b') return 'Achird';
+      if (role === 'speaker_b') return 'Charon';
       return 'Aoede';
     }
     return voiceId;
@@ -943,7 +943,7 @@ export default function EnglishShadowingStudio() {
                 role: 'speaker_b',
                 label: '👨 Speaker B',
                 sub: 'Alex • Right Dialogue Speaker',
-                defaultId: ttsProvider === 'kokoro' ? 'am_michael' : 'Achird',
+                defaultId: ttsProvider === 'kokoro' ? 'am_michael' : 'Charon',
                 accentColor: '#c084fc',
                 currentVoice: vSet.speakerBVoice,
                 currentSpeed: vSet.speakerBSpeed,

@@ -39,7 +39,7 @@ DEFAULT_VOICE_PROFILES: Dict[str, Dict[str, str]] = {
         "style": "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace.",
     },
     "male": {
-        "voice": "Achird",
+        "voice": "Charon",
         "style": "Natural, friendly everyday conversational American English.",
     },
     "female": {
@@ -391,7 +391,6 @@ class GeminiTTS:
             )
 
         return types.GenerateContentConfig(
-            system_instruction=style,
             response_modalities=["AUDIO"],
             speech_config=speech_cfg,
         )
@@ -433,23 +432,8 @@ class GeminiTTS:
         num_keys = len(self._clients)
 
         def _invoke_tts(client_obj: genai.Client, model_id: str):
-            interactions_api = getattr(client_obj, "interactions", None)
-            # Use Interactions API when available on real client (supports speech_metadata.style)
-            if interactions_api is not None and callable(getattr(interactions_api, "create", None)):
-                # Only use generate_content if interactions.create is an unconfigured MagicMock
-                # while models.generate_content has an explicit mock return/side_effect.
-                models_mock = getattr(getattr(client_obj, "models", None), "generate_content", None)
-                is_mocked_generate = hasattr(models_mock, "side_effect") and (
-                    models_mock.side_effect is not None
-                    or getattr(models_mock, "return_value", None).__class__.__name__ != "MagicMock"
-                )
-                if not is_mocked_generate:
-                    return interactions_api.create(
-                        model=model_id,
-                        input=text,
-                        response_modalities=["audio"],
-                        generation_config=interactions_gen_cfg,
-                    )
+            # Use standard generate_content with speech_config so prebuilt voice_name
+            # is strictly honored (interactions.create ignores speech_config voice_name).
             return client_obj.models.generate_content(
                 model=model_id,
                 contents=text,

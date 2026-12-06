@@ -27,7 +27,7 @@ gemini_tts:
       voice: Aoede
       style: "Warm, clear, encouraging English teacher. Crisp articulation, moderate pace."
     male:
-      voice: Achird
+      voice: Charon
       style: "Natural, friendly everyday conversational American English."
     female:
       voice: Aoede

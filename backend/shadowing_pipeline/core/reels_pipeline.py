@@ -131,6 +131,28 @@ class ReelsPipeline:
             _apply_voice_settings(reel_voices, reel.settings)
             self.timeline_builder.voices_config = reel_voices
 
+            from shadowing_pipeline.core.audio_provider import get_tts_provider, map_to_gemini_voice, map_to_kokoro_voice
+            active_provider = get_tts_provider()
+            voice_assignments = {}
+            for r_name in ("teacher", "speaker_a", "speaker_b"):
+                r_cfg = reel_voices.get(r_name, {})
+                raw_vid = r_cfg.get("voice_id", r_name)
+                resolved_vid = (
+                    map_to_kokoro_voice(raw_vid)[0]
+                    if active_provider == "kokoro"
+                    else map_to_gemini_voice(raw_vid)[0]
+                )
+                voice_assignments[r_name] = {
+                    "configured": raw_vid,
+                    "resolved": resolved_vid,
+                    "speed": float(r_cfg.get("speed", 0.8)),
+                }
+            print(
+                f"🎙️ [Reels {idx}/{total}] Voice assignments ({active_provider}): "
+                + ", ".join(f"{k}={v['resolved']}@{v['speed']}x" for k, v in voice_assignments.items()),
+                flush=True,
+            )
+
             slug = _slugify(reel.title)
             stem = f"reel_{idx:02d}_{slug}"
             mp4_path = out_path / f"{stem}.mp4"
@@ -171,6 +193,19 @@ class ReelsPipeline:
                     rendered_paths.append(res)
 
             # Export per-Reel social metadata & caption
+            speaker_timeline = [
+                {
+                    "segment_id": ev.segment_id,
+                    "speaker": ev.speaker,
+                    "voice": ev.voice,
+                    "speed": ev.speed,
+                    "start": ev.start_time,
+                    "end": ev.end_time,
+                    "text": ev.text,
+                }
+                for ev in events
+                if ev.type == "speech"
+            ]
             meta_payload = {
                 "title": reel.title,
                 "hook_text": reel.hook_text,
@@ -180,6 +215,9 @@ class ReelsPipeline:
                 "duration_seconds": round(total_dur, 2),
                 "aspect_ratio": "9:16",
                 "video_path": str(mp4_path),
+                "tts_provider": active_provider,
+                "voice_assignments": voice_assignments,
+                "speaker_timeline": speaker_timeline,
             }
             meta_path.write_text(json.dumps(meta_payload, indent=2), encoding="utf-8")
             metadata_paths.append(str(meta_path))
