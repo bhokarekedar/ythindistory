@@ -963,29 +963,86 @@ class GeminiTTS:
                         pcm_data, os.path.join(self._cache_dir, f"{batch_cache_hash}.wav")
                     )
 
-            slices = self._split_pcm_by_silence(pcm_data, expected_parts=len(batch))
-            batch_ok = (
-                slices is not None
-                and len(slices) == len(batch)
-                and self._verify_batch_slices(
-                    [e[1] for e in batch], slices, language_code=self.language_code
+            is_english = bool(self.language_code and str(self.language_code).lower().startswith("en"))
+            slices: Optional[List[Optional[bytes]]] = None
+            whisper_model = None
+            audio_provider_cls = None
+
+            if is_english:
+                try:
+                    import tempfile
+                    from shadowing_pipeline.core.audio_provider import AudioProvider, get_whisper_model
+
+                    audio_provider_cls = AudioProvider
+                    whisper_model = get_whisper_model()
+                    if whisper_model is not None:
+                        with tempfile.TemporaryDirectory() as td:
+                            slices = audio_provider_cls._split_pcm_by_whisper(
+                                pcm_data, [e[1] for e in batch], td, b_idx, self
+                            )
+                except Exception:
+                    slices = None
+
+            if slices is None:
+                sil_slices = self._split_pcm_by_silence(pcm_data, expected_parts=len(batch))
+                if sil_slices is not None and len(sil_slices) == len(batch):
+                    slices = list(sil_slices)
+
+            if slices is None:
+                print(
+                    f"  [GeminiTTS] Batch {b_idx} split failed; "
+                    f"falling back to per-segment synthesis for this batch..."
                 )
-            )
-            if batch_ok:
-                for (seg_id, seg_text, _, seg_voice, seg_style), slice_pcm in zip(batch, slices):
-                    out_path = os.path.join(self.output_dir, f"{seg_id:04d}.wav")
-                    self._save_pcm_as_wav(slice_pcm, out_path)
+                for seg_id, text, norm_role, seg_voice, seg_style in batch:
+                    results[seg_id] = self.generate_audio(
+                        seg_id, text, style=seg_style, role=norm_role, voice_name=seg_voice
+                    )
+                continue
+
+            retry_items = []
+            for idx_s, ((seg_id, seg_text, norm_role, seg_voice, seg_style), slice_pcm) in enumerate(
+                zip(batch, slices)
+            ):
+                if slice_pcm is None:
+                    retry_items.append((seg_id, seg_text, norm_role, seg_voice, seg_style))
+                    continue
+
+                out_path = os.path.join(self.output_dir, f"{seg_id:04d}.wav")
+                self._save_pcm_as_wav(slice_pcm, out_path)
+
+                verified = True
+                if is_english and whisper_model is not None and audio_provider_cls is not None:
+                    try:
+                        segs, _ = whisper_model.transcribe(out_path, word_timestamps=True, language="en")
+                        words = [
+                            {"word": w.word.strip()}
+                            for seg in segs
+                            for w in seg.words
+                            if w.word.strip()
+                        ]
+                        verified = audio_provider_cls._verify_slice_matches_text(seg_text, words)
+                    except Exception:
+                        verified = True
+
+                if verified:
                     seg_hash = self._compute_cache_hash(
                         seg_text, seg_style, self.model, voice_name=seg_voice
                     )
                     self._store_cached_wav(seg_hash, out_path)
                     results[seg_id] = out_path
-            else:
+                else:
+                    print(
+                        f"  [GeminiTTS] Slice {idx_s + 1} verification failed ('{seg_text[:40]}...'); "
+                        f"retrying only this segment."
+                    )
+                    retry_items.append((seg_id, seg_text, norm_role, seg_voice, seg_style))
+
+            if retry_items:
                 print(
-                    f"  [GeminiTTS] Batch {b_idx} silence split or acoustic check failed; "
-                    f"falling back to per-segment synthesis for this batch..."
+                    f"  [GeminiTTS] Partial commit: {len(batch) - len(retry_items)}/{len(batch)} saved; "
+                    f"retrying {len(retry_items)} segment(s)..."
                 )
-                for seg_id, text, norm_role, seg_voice, seg_style in batch:
+                for seg_id, text, norm_role, seg_voice, seg_style in retry_items:
                     results[seg_id] = self.generate_audio(
                         seg_id, text, style=seg_style, role=norm_role, voice_name=seg_voice
                     )

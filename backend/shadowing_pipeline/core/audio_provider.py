@@ -404,8 +404,8 @@ class AudioProvider:
                 best_pos = pos + (win // 2)
         return best_pos * sampwidth
 
+    @staticmethod
     def _split_pcm_by_whisper(
-        self,
         pcm_data: bytes,
         batch_texts: List[str],
         tmpdir: str,
@@ -510,11 +510,11 @@ class AudioProvider:
                 if prev_b is not None:
                     gap_lo = max(0.0, got_words[prev_b[1]]["end"] - 0.04)
                     gap_hi = min(total_sec, got_words[b[0]]["start"] + 0.04)
-                    start_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+                    start_byte = AudioProvider._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
                 else:
                     gap_lo = max(0.0, got_words[b[0]]["start"] - 0.18)
                     gap_hi = max(gap_lo, got_words[b[0]]["start"] - 0.02)
-                    start_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+                    start_byte = AudioProvider._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
 
             # End byte: refine between this line's end and next line's start
             if l_idx == n_lines - 1:
@@ -524,11 +524,11 @@ class AudioProvider:
                 if next_b is not None:
                     gap_lo = max(0.0, got_words[b[1]]["end"] - 0.04)
                     gap_hi = min(total_sec, got_words[next_b[0]]["start"] + 0.04)
-                    end_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+                    end_byte = AudioProvider._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
                 else:
                     gap_lo = min(total_sec, got_words[b[1]]["end"] + 0.02)
                     gap_hi = min(total_sec, got_words[b[1]]["end"] + 0.18)
-                    end_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+                    end_byte = AudioProvider._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
 
             if end_byte - start_byte >= min_slice_bytes:
                 results[l_idx] = pcm_data[start_byte:end_byte]
