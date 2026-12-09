@@ -243,10 +243,33 @@ class ShadowingVideoPipeline:
             print("")
 
         yt_meta_paths = {}
-        if script.youtube:
+        yt_obj = script.youtube
+        if not yt_obj and auto_upload and not preview:
+            from shadowing_pipeline.core.schema import YouTubeMetadata
+            yt_obj = YouTubeMetadata(
+                title=script.title[:100],
+                title_alternatives=[script.title[:100]] * 3,
+                description=f"{script.title}\n\n{{{{CHAPTERS}}}}\n\n#englishshadowing #speakenglish #learnenglish",
+                tags=[
+                    "english shadowing", "shadowing practice", "speak english",
+                    "english speaking practice", "learn english", "english conversation",
+                    "english listening", "everyday english", "repeat after me",
+                    "esl speaking practice", "american english", "daily english",
+                    "english fluency", "a2 b2 english", "shadow english daily",
+                ],
+                hashtags=["#englishshadowing", "#speakenglish", "#learnenglish"],
+                thumbnail_text="Speak English / Naturally",
+                playlist="English Shadowing Practice: Daily Conversations",
+                category="Education",
+                language="en",
+                made_for_kids=False,
+            )
+            print("ℹ️ No 'youtube' block in script; generated fallback metadata for auto-upload.")
+
+        if yt_obj:
             parts_cnt = len([s for s in script.segments if getattr(s, "type", "") == "section_title"])
             yt_meta_paths = export_youtube_metadata(
-                youtube_data=script.youtube,
+                youtube_data=yt_obj,
                 chapters_content=chapters_txt,
                 chapters_list=formatted_chapters,
                 duration_seconds=total_duration,

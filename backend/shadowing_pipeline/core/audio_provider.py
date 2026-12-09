@@ -355,6 +355,211 @@ class AudioProvider:
         overlap = len(set(exp_tokens) & set(got_tokens)) / len(set(exp_tokens))
         return overlap >= 0.50
 
+    def _raw_cache_path(
+        self,
+        text: str,
+        gemini_voice: str,
+        full_style: str,
+        temperature: Optional[float],
+    ) -> Path:
+        """Speed-independent raw Gemini WAV cache path so 1.0x and 0.92x share one API call."""
+        raw_key = f"raw_gemini::{gemini_voice}::{full_style}::{temperature}::{DEFAULT_LANGUAGE_CODE}::{text.strip()}"
+        raw_h = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        raw_dir = self.cache_dir / "_raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        return raw_dir / f"{raw_h}.wav"
+
+    @staticmethod
+    def _find_quietest_split_sample(
+        pcm_data: bytes,
+        start_sec: float,
+        end_sec: float,
+        sample_rate: int = 24000,
+        sampwidth: int = 2,
+    ) -> int:
+        """Finds the byte offset of the lowest-RMS 20ms frame in [start_sec, end_sec]."""
+        import array
+        import math
+
+        total_samples = len(pcm_data) // sampwidth
+        lo = max(0, int(round(start_sec * sample_rate)))
+        hi = min(total_samples, int(round(end_sec * sample_rate)))
+        if hi <= lo:
+            return max(0, min(total_samples, int(round(((start_sec + end_sec) * 0.5) * sample_rate)))) * sampwidth
+
+        samples = array.array("h")
+        samples.frombytes(pcm_data[: total_samples * sampwidth])
+        win = max(1, int(0.02 * sample_rate))  # 20ms
+        if hi - lo <= win:
+            return ((lo + hi) // 2) * sampwidth
+
+        best_pos = (lo + hi) // 2
+        best_rms = float("inf")
+        step = max(1, win // 2)
+        for pos in range(lo, hi - win + 1, step):
+            chunk = samples[pos : pos + win]
+            rms = math.sqrt(sum(s * s for s in chunk) / win)
+            if rms < best_rms:
+                best_rms = rms
+                best_pos = pos + (win // 2)
+        return best_pos * sampwidth
+
+    def _split_pcm_by_whisper(
+        self,
+        pcm_data: bytes,
+        batch_texts: List[str],
+        tmpdir: str,
+        b_idx: int,
+        tts_client: Any,
+    ) -> Optional[List[Optional[bytes]]]:
+        """
+        Aligns the full batch PCM against expected lines using Whisper word timestamps +
+        SequenceMatcher, then cuts at the quietest PCM frame between adjacent lines.
+        Returns a list of length len(batch_texts) where individual unaligned lines are None
+        so verified lines can still be committed (partial commit).
+        """
+        import difflib
+        import re
+
+        model = get_whisper_model()
+        if model is None or not batch_texts:
+            return None
+
+        batch_wav = os.path.join(tmpdir, f"batch_{b_idx}.wav")
+        tts_client._save_pcm_as_wav(pcm_data, batch_wav)
+        try:
+            segments, _ = model.transcribe(batch_wav, word_timestamps=True, language="en")
+        except Exception:
+            return None
+
+        got_words: List[Dict[str, Any]] = []
+        for seg in segments:
+            for w in getattr(seg, "words", []) or []:
+                norm = re.sub(r"[^\w]", "", str(w.word)).lower()
+                if norm:
+                    got_words.append({
+                        "norm": norm,
+                        "start": float(w.start),
+                        "end": float(w.end),
+                    })
+        if not got_words:
+            return None
+
+        exp_tokens: List[str] = []
+        exp_line_ids: List[int] = []
+        line_token_counts: List[int] = []
+        for l_idx, txt in enumerate(batch_texts):
+            toks = [re.sub(r"[^\w]", "", w).lower() for w in txt.split()]
+            toks = [t for t in toks if t]
+            line_token_counts.append(len(toks))
+            for t in toks:
+                exp_tokens.append(t)
+                exp_line_ids.append(l_idx)
+
+        if not exp_tokens:
+            return None
+
+        got_norms = [w["norm"] for w in got_words]
+        matcher = difflib.SequenceMatcher(None, exp_tokens, got_norms, autojunk=False)
+
+        line_got_indices: List[List[int]] = [[] for _ in batch_texts]
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                for k in range(i2 - i1):
+                    line_got_indices[exp_line_ids[i1 + k]].append(j1 + k)
+
+        # Check per-line match quality and monotonic bounds
+        n_lines = len(batch_texts)
+        line_bounds: List[Optional[Tuple[int, int]]] = [None] * n_lines
+        for l_idx in range(n_lines):
+            idxs = line_got_indices[l_idx]
+            exp_cnt = max(1, line_token_counts[l_idx])
+            if not idxs or (len(idxs) / exp_cnt) < 0.50:
+                continue
+            line_bounds[l_idx] = (min(idxs), max(idxs))
+
+        # Enforce strict monotonic ordering across valid lines
+        prev_end_idx = -1
+        for l_idx in range(n_lines):
+            b = line_bounds[l_idx]
+            if b is None:
+                continue
+            if b[0] <= prev_end_idx:
+                line_bounds[l_idx] = None
+            else:
+                prev_end_idx = b[1]
+
+        sampwidth = 2
+        sample_rate = 24000
+        total_bytes = len(pcm_data) - (len(pcm_data) % sampwidth)
+        total_sec = total_bytes / (sample_rate * sampwidth)
+        min_slice_bytes = int(0.15 * sample_rate) * sampwidth
+
+        # Compute split byte offsets between consecutive lines
+        results: List[Optional[bytes]] = [None] * n_lines
+        for l_idx in range(n_lines):
+            b = line_bounds[l_idx]
+            if b is None:
+                continue
+
+            # Start byte: refine between previous line's end and this line's start
+            if l_idx == 0:
+                start_byte = 0
+            else:
+                prev_b = line_bounds[l_idx - 1]
+                if prev_b is not None:
+                    gap_lo = max(0.0, got_words[prev_b[1]]["end"] - 0.04)
+                    gap_hi = min(total_sec, got_words[b[0]]["start"] + 0.04)
+                    start_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+                else:
+                    gap_lo = max(0.0, got_words[b[0]]["start"] - 0.18)
+                    gap_hi = max(gap_lo, got_words[b[0]]["start"] - 0.02)
+                    start_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+
+            # End byte: refine between this line's end and next line's start
+            if l_idx == n_lines - 1:
+                end_byte = total_bytes
+            else:
+                next_b = line_bounds[l_idx + 1]
+                if next_b is not None:
+                    gap_lo = max(0.0, got_words[b[1]]["end"] - 0.04)
+                    gap_hi = min(total_sec, got_words[next_b[0]]["start"] + 0.04)
+                    end_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+                else:
+                    gap_lo = min(total_sec, got_words[b[1]]["end"] + 0.02)
+                    gap_hi = min(total_sec, got_words[b[1]]["end"] + 0.18)
+                    end_byte = self._find_quietest_split_sample(pcm_data, gap_lo, gap_hi, sample_rate, sampwidth)
+
+            if end_byte - start_byte >= min_slice_bytes:
+                results[l_idx] = pcm_data[start_byte:end_byte]
+
+        return results
+
+    def _commit_raw_to_variants(
+        self,
+        raw_wav: str,
+        text: str,
+        variants: List[Dict[str, Any]],
+        tmpdir: str,
+        tag: str,
+    ) -> int:
+        """Stretches one raw WAV into all requested speed variants and writes cache_dir."""
+        committed = 0
+        for v_idx, var in enumerate(variants):
+            spd = var["speed"]
+            h = var["hash"]
+            cached_wav = self.cache_dir / f"{h}.wav"
+            cached_meta = self.cache_dir / f"{h}.json"
+            if cached_wav.exists() and cached_meta.exists():
+                continue
+            norm_slice = os.path.join(tmpdir, f"var_{tag}_{v_idx}.wav")
+            w_timings, dur = self._finalize_wav_to_temp(raw_wav, text, spd, norm_slice)
+            shutil.copy2(norm_slice, cached_wav)
+            with open(cached_meta, "w", encoding="utf-8") as f:
+                json.dump({"word_timings": w_timings, "duration": dur}, f, indent=2)
+            committed += 1
+        return committed
+
     def _finalize_wav_to_temp(
         self, raw_wav: str, text: str, speed: float, dst_wav: str
     ) -> Tuple[List[Dict], float]:
@@ -384,18 +589,19 @@ class AudioProvider:
         max_words_per_batch: int = 450,
     ) -> int:
         """
-        Clubs uncached Gemini TTS lines by (voice, speed, style, temperature) regardless of
-        conversational order, synthesizes each speaker group in batched `<pause>` calls,
-        splits by silence, and populates `cache_dir` so `build_timeline` hits cache in order.
-        Returns the number of items cached via batching.
+        Clubs uncached Gemini TTS lines by (voice, style, temperature) — sharing one raw
+        synthesis across speed variants (e.g. 1.0x and 0.92x) — synthesizes each group in
+        batched `<pause>` calls, splits via high-precision Whisper word alignment (with
+        silence-split fallback), and partial-commits every verified slice to `cache_dir`.
+        Returns the number of speed-variant items cached.
         """
         if self.custom_tts or get_tts_provider() != "gemini" or not items:
             return 0
 
         import tempfile
 
-        # 1. Deduplicate & filter out already-cached items
-        groups: Dict[Tuple[str, float, str, Optional[float]], List[Dict[str, Any]]] = {}
+        # 1. Deduplicate & collapse speed variants onto one raw entry per unique (text, voice, style, temp)
+        groups: Dict[Tuple[str, str, Optional[float]], Dict[str, Dict[str, Any]]] = {}
         seen_hashes = set()
         for item in items:
             text = (item.get("text") or "").strip()
@@ -415,8 +621,16 @@ class AudioProvider:
             gemini_voice, base_style = map_to_gemini_voice(voice)
             full_style = build_gemini_style(base_style, tts_style=tts_style, is_teacher=is_teacher)
             temp = DEFAULT_TEACHER_TEMPERATURE if is_teacher else None
-            g_key = (gemini_voice, speed, full_style, temp)
-            groups.setdefault(g_key, []).append({"text": text, "speed": speed, "hash": h})
+            g_key = (gemini_voice, full_style, temp)
+            line_map = groups.setdefault(g_key, {})
+            if text not in line_map:
+                raw_path = self._raw_cache_path(text, gemini_voice, full_style, temp)
+                line_map[text] = {
+                    "text": text,
+                    "raw_path": raw_path,
+                    "variants": [],
+                }
+            line_map[text]["variants"].append({"speed": speed, "hash": h})
 
         if not groups:
             return 0
@@ -424,12 +638,24 @@ class AudioProvider:
         cached_count = 0
         with tempfile.TemporaryDirectory() as tmpdir:
             tts = get_gemini_tts_client(tmpdir)
-            for (gemini_voice, speed, full_style, temp), entries in groups.items():
-                # Split group into API-safe batches
+            for (gemini_voice, full_style, temp), line_map in groups.items():
+                pending_entries: List[Dict[str, Any]] = []
+                for idx_e, ent in enumerate(line_map.values()):
+                    if ent["raw_path"].exists():
+                        cached_count += self._commit_raw_to_variants(
+                            str(ent["raw_path"]), ent["text"], ent["variants"], tmpdir, f"raw_{idx_e}"
+                        )
+                    else:
+                        pending_entries.append(ent)
+
+                if not pending_entries:
+                    continue
+
+                # Split pending unique lines into API-safe batches
                 batches: List[List[Dict[str, Any]]] = []
                 cur: List[Dict[str, Any]] = []
                 cur_w = 0
-                for ent in entries:
+                for ent in pending_entries:
                     w = len(ent["text"].split())
                     if cur and (len(cur) >= max_segments_per_batch or cur_w + w > max_words_per_batch):
                         batches.append(cur)
@@ -440,13 +666,14 @@ class AudioProvider:
                 if cur:
                     batches.append(cur)
 
+                should_verify = (self.custom_transcribe is None) and (get_whisper_model() is not None)
                 for b_idx, batch in enumerate(batches, start=1):
                     if len(batch) < 2:
                         continue
                     joined_text = "\n\n<pause>\n<pause>\n\n".join(b["text"] for b in batch)
                     print(
                         f"  [Shadowing BatchTTS] Synthesizing {gemini_voice} batch {b_idx}/{len(batches)} "
-                        f"({len(batch)} lines, {sum(len(b['text'].split()) for b in batch)} words)...",
+                        f"({len(batch)} unique lines, {sum(len(b['text'].split()) for b in batch)} words)...",
                         flush=True,
                     )
                     try:
@@ -458,46 +685,63 @@ class AudioProvider:
                             language_code=DEFAULT_LANGUAGE_CODE,
                         )
                         pcm_data = tts._to_pcm_bytes(audio_bytes, mime_type)
-                        slices = tts._split_pcm_by_silence(pcm_data, expected_parts=len(batch))
-                        if slices is None or len(slices) != len(batch):
-                            print(
-                                f"  [Shadowing BatchTTS] Silence split mismatch for {gemini_voice} "
-                                f"(expected {len(batch)}); falling back to per-line synthesis.",
-                                flush=True,
-                            )
-                            continue
 
-                        # Stage & acoustically verify all slices before committing to cache_dir
-                        staged = []
-                        split_ok = True
-                        should_verify = (self.custom_transcribe is None) and (get_whisper_model() is not None)
-                        for idx_s, (b_item, slice_pcm) in enumerate(zip(batch, slices)):
-                            raw_slice = os.path.join(tmpdir, f"slice_{b_idx}_{idx_s}.wav")
-                            norm_slice = os.path.join(tmpdir, f"norm_{b_idx}_{idx_s}.wav")
-                            tts._save_pcm_as_wav(slice_pcm, raw_slice)
-                            w_timings, dur = self._finalize_wav_to_temp(
-                                raw_slice, b_item["text"], b_item["speed"], norm_slice
-                            )
-                            if should_verify and not self._verify_slice_matches_text(b_item["text"], w_timings):
+                        batch_texts = [b["text"] for b in batch]
+                        slices: Optional[List[Optional[bytes]]] = None
+                        if should_verify:
+                            slices = self._split_pcm_by_whisper(pcm_data, batch_texts, tmpdir, b_idx, tts)
+                        if slices is None:
+                            sil_slices = tts._split_pcm_by_silence(pcm_data, expected_parts=len(batch))
+                            if sil_slices is None or len(sil_slices) != len(batch):
                                 print(
-                                    f"  [Shadowing BatchTTS] Acoustic verification failed on slice {idx_s + 1} "
-                                    f"for {gemini_voice} ('{b_item['text'][:40]}...'); falling back to per-line synthesis.",
+                                    f"  [Shadowing BatchTTS] Split mismatch for {gemini_voice} "
+                                    f"(expected {len(batch)}); falling back to per-line synthesis.",
                                     flush=True,
                                 )
-                                split_ok = False
-                                break
-                            staged.append((b_item, norm_slice, w_timings, dur))
+                                continue
+                            slices = list(sil_slices)
 
-                        if not split_ok:
-                            continue
+                        # Verify and partial-commit each valid slice independently
+                        ok_lines = 0
+                        for idx_s, (b_item, slice_pcm) in enumerate(zip(batch, slices)):
+                            if slice_pcm is None:
+                                print(
+                                    f"  [Shadowing BatchTTS] Skipping unaligned slice {idx_s + 1} "
+                                    f"('{b_item['text'][:40]}...') for per-line retry.",
+                                    flush=True,
+                                )
+                                continue
 
-                        for b_item, norm_slice, w_timings, dur in staged:
-                            cached_wav = self.cache_dir / f"{b_item['hash']}.wav"
-                            cached_meta = self.cache_dir / f"{b_item['hash']}.json"
-                            shutil.copy2(norm_slice, cached_wav)
-                            with open(cached_meta, "w", encoding="utf-8") as f:
-                                json.dump({"word_timings": w_timings, "duration": dur}, f, indent=2)
-                            cached_count += 1
+                            raw_slice = os.path.join(tmpdir, f"slice_{b_idx}_{idx_s}.wav")
+                            tts._save_pcm_as_wav(slice_pcm, raw_slice)
+                            if should_verify:
+                                norm_check = os.path.join(tmpdir, f"check_{b_idx}_{idx_s}.wav")
+                                w_check, _ = self._finalize_wav_to_temp(
+                                    raw_slice, b_item["text"], 1.0, norm_check
+                                )
+                                if not self._verify_slice_matches_text(b_item["text"], w_check):
+                                    print(
+                                        f"  [Shadowing BatchTTS] Acoustic verification failed on slice {idx_s + 1} "
+                                        f"('{b_item['text'][:40]}...'); only this line will retry per-line.",
+                                        flush=True,
+                                    )
+                                    continue
+
+                            shutil.copy2(raw_slice, b_item["raw_path"])
+                            cached_count += self._commit_raw_to_variants(
+                                str(b_item["raw_path"]),
+                                b_item["text"],
+                                b_item["variants"],
+                                tmpdir,
+                                f"{b_idx}_{idx_s}",
+                            )
+                            ok_lines += 1
+
+                        if ok_lines < len(batch):
+                            print(
+                                f"  [Shadowing BatchTTS] Partial commit: {ok_lines}/{len(batch)} lines saved for {gemini_voice}.",
+                                flush=True,
+                            )
                     except Exception as e:
                         import logging
                         logging.warning(f"Shadowing BatchTTS failed for {gemini_voice}: {e}")
@@ -512,34 +756,42 @@ class AudioProvider:
         tts_style: Optional[str] = None,
         is_teacher: bool = False,
     ) -> bool:
-        """Generate high-quality neural speech using Gemini TTS (default)."""
+        """Generate high-quality neural speech using Gemini TTS (reusing raw cache across speeds)."""
         try:
             import tempfile
 
             gemini_voice, base_style = map_to_gemini_voice(voice)
             style = build_gemini_style(base_style, tts_style=tts_style, is_teacher=is_teacher)
             temp = DEFAULT_TEACHER_TEMPERATURE if is_teacher else None
-            print(f"  [Shadowing GeminiTTS] Synthesizing ({gemini_voice}, {speed:.2f}x): {text[:60]}...", flush=True)
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tts = get_gemini_tts_client(tmpdir)
-                raw_wav = tts.generate_audio(
-                    1,
-                    text,
-                    style=style,
-                    voice_name=gemini_voice,
-                    temperature=temp,
-                    language_code=DEFAULT_LANGUAGE_CODE,
-                )
-                if abs(speed - 1.0) >= 0.02 and 0.5 <= speed <= 2.0:
-                    cmd = [
-                        "ffmpeg", "-y", "-i", raw_wav,
-                        "-filter:a", f"atempo={speed:.2f}",
-                        "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le",
-                        dst_wav,
-                    ]
-                    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-                else:
-                    self._normalize_audio(raw_wav, dst_wav)
+            raw_cache = self._raw_cache_path(text, gemini_voice, style, temp)
+
+            if raw_cache.exists():
+                raw_wav = str(raw_cache)
+            else:
+                print(f"  [Shadowing GeminiTTS] Synthesizing ({gemini_voice}, {speed:.2f}x): {text[:60]}...", flush=True)
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    tts = get_gemini_tts_client(tmpdir)
+                    tmp_raw = tts.generate_audio(
+                        1,
+                        text,
+                        style=style,
+                        voice_name=gemini_voice,
+                        temperature=temp,
+                        language_code=DEFAULT_LANGUAGE_CODE,
+                    )
+                    shutil.copy2(tmp_raw, raw_cache)
+                raw_wav = str(raw_cache)
+
+            if abs(speed - 1.0) >= 0.02 and 0.5 <= speed <= 2.0:
+                cmd = [
+                    "ffmpeg", "-y", "-i", raw_wav,
+                    "-filter:a", f"atempo={speed:.2f}",
+                    "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le",
+                    dst_wav,
+                ]
+                subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            else:
+                self._normalize_audio(raw_wav, dst_wav)
             return True
         except Exception as e:
             import logging

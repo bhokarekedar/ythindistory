@@ -119,7 +119,8 @@ class GeminiTTS:
     Text-to-Speech using the Google GenAI SDK (`google-genai`).
 
     Reads API keys in priority order: `GEMINI_STUDIO_KEY_NEW`, then
-    `GEMINI_STUDIO_KEY_TWO_NEW`, then `GEMINI_STUDIO_KEY_THREE_NEW`
+    `GEMINI_STUDIO_KEY_TWO_NEW`, then `GEMINI_STUDIO_KEY_THREE_NEW`, then
+    `GEMINI_STUDIO_KEY_FOUR_NEW`
     (falling back to `GEMINI_STUDIO_KEY` only if none of those are set).
     Primary model: `gemini-3.8-flash-tts`, with automatic fallback to
     `gemini-3.8-flash-lite-tts` on HTTP 429 / quota exhaustion.
@@ -182,6 +183,7 @@ class GeminiTTS:
             "GEMINI_STUDIO_KEY_NEW",
             "GEMINI_STUDIO_KEY_TWO_NEW",
             "GEMINI_STUDIO_KEY_THREE_NEW",
+            "GEMINI_STUDIO_KEY_FOUR_NEW",
         ):
             val = (os.environ.get(env_name) or "").strip()
             if val and val not in seen_keys:
