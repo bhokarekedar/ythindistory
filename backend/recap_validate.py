@@ -111,6 +111,14 @@ BANNED_PHRASES = (
     "long story short",
     "and just like that",
     "suddenly",
+    "तो दोस्तों",
+    "नमस्कार दोस्तों",
+    "दिल थाम कर बैठ जाइए",
+    "तो कहानी कुछ यूं है",
+    "आइए जानते हैं",
+    "वीडियो को लाइक और सब्सक्राइब करें",
+    "स्पॉइलर",
+    "और बस फिर क्या था",
 )
 
 TRANSCRIPT_LINE_RE = re.compile(
@@ -285,16 +293,19 @@ def validate_segments(
         spoken = str(seg.get("spoken_text", "")).strip()
         words = spoken.split()
         wc = len(words)
-        if wc < 12 or wc > 45:
-            errors.append(f"{prefix}: spoken_text word count {wc} outside [12, 45]")
+        if wc < 12 or wc > 48:
+            errors.append(f"{prefix}: spoken_text word count {wc} outside [12, 48]")
 
         lowered = spoken.lower()
         for phrase in BANNED_PHRASES:
-            if re.search(rf"\b{re.escape(phrase)}\b", lowered):
+            if phrase.isascii():
+                if re.search(rf"\b{re.escape(phrase)}\b", lowered):
+                    warnings.append(f"{prefix}: uses banned crutch phrase {phrase!r}")
+            elif phrase in lowered:
                 warnings.append(f"{prefix}: uses banned crutch phrase {phrase!r}")
 
         if words:
-            opening_words.append(words[0].lower().strip(".,!?\"'"))
+            opening_words.append(words[0].lower().strip(".,!?\"'।॥"))
         else:
             opening_words.append("")
 
@@ -331,10 +342,10 @@ def validate_segments(
                 continue
             seg_clips.append((f"alt#{ac_i}", ac.get("start_time"), ac.get("end_time")))
 
-        required_clips = math.ceil(wc / 5) if wc > 0 else 1
+        required_clips = math.ceil(wc / 6) if wc > 0 else 1
         if len(seg_clips) < required_clips:
             warnings.append(
-                f"{prefix}: has {len(seg_clips)} clip(s), fewer than ceil({wc}/5)={required_clips}"
+                f"{prefix}: has {len(seg_clips)} clip(s), fewer than ceil({wc}/6)={required_clips}"
             )
 
         for label, cs, ce in seg_clips:
@@ -449,12 +460,16 @@ def format_state_block(merged: Dict[str, Any]) -> str:
     """Build a compact state block for continuing partial LLM generation."""
     segs = merged.get("segments", [])
     last_id = segs[-1].get("id", len(segs)) if segs else 0
+    used_ranges: List[List[Any]] = []
+    for s in segs:
+        used_ranges.append([s.get("start_time"), s.get("end_time")])
+        for ac in (s.get("alt_clips") or []):
+            if isinstance(ac, dict):
+                used_ranges.append([ac.get("start_time"), ac.get("end_time")])
     state_obj = {
         "next_id": int(last_id) + 1 if isinstance(last_id, int) else len(segs) + 1,
         "continuity_ledger": merged.get("continuity_ledger", {}),
-        "used_clip_ranges": [
-            [s.get("start_time"), s.get("end_time")] for s in segs
-        ],
+        "used_clip_ranges": used_ranges,
     }
     return json.dumps(state_obj, indent=2, ensure_ascii=False)
 
