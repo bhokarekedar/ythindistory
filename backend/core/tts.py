@@ -483,7 +483,7 @@ class GeminiTTS:
         `text` is sent strictly as the verbatim narration script.
         """
         effective_style = (style or self.style).strip()
-        if "never whisper" not in effective_style.lower():
+        if str(language_code).lower().startswith("en") and "never whisper" not in effective_style.lower():
             effective_style = f"{TEACHER_TTS_GUARD} {effective_style}".strip()
         config = self._build_generate_config(
             effective_style,
@@ -919,6 +919,7 @@ class GeminiTTS:
                     self.model,
                     voice_name=",".join(speaker_voices.values()),
                     speaker_map=speaker_map,
+                    language_code=self.language_code,
                 )
                 cached_batch_wav = self._get_cached_wav(batch_cache_hash)
                 if cached_batch_wav:
@@ -933,6 +934,7 @@ class GeminiTTS:
                         joined_text,
                         style=combined_style,
                         speaker_voices=speaker_voices,
+                        language_code=self.language_code,
                     )
                     pcm_data = self._to_pcm_bytes(audio_bytes, mime_type)
                     self._save_pcm_as_wav(
@@ -944,7 +946,11 @@ class GeminiTTS:
                 batch_style = batch[0][4]
                 joined_text = "\n\n<pause>\n<pause>\n\n".join(e[1] for e in batch)
                 batch_cache_hash = self._compute_cache_hash(
-                    joined_text, batch_style, self.model, voice_name=batch_voice
+                    joined_text,
+                    batch_style,
+                    self.model,
+                    voice_name=batch_voice,
+                    language_code=self.language_code,
                 )
                 cached_batch_wav = self._get_cached_wav(batch_cache_hash)
                 if cached_batch_wav:
@@ -956,7 +962,10 @@ class GeminiTTS:
                         f"[{batch_voice}] ({len(batch)} segments: {batch[0][0]}..{batch[-1][0]})..."
                     )
                     audio_bytes, mime_type = self._synthesize_chunk(
-                        joined_text, style=batch_style, voice_name=batch_voice
+                        joined_text,
+                        style=batch_style,
+                        voice_name=batch_voice,
+                        language_code=self.language_code,
                     )
                     pcm_data = self._to_pcm_bytes(audio_bytes, mime_type)
                     self._save_pcm_as_wav(
@@ -1026,7 +1035,11 @@ class GeminiTTS:
 
                 if verified:
                     seg_hash = self._compute_cache_hash(
-                        seg_text, seg_style, self.model, voice_name=seg_voice
+                        seg_text,
+                        seg_style,
+                        self.model,
+                        voice_name=seg_voice,
+                        language_code=self.language_code,
                     )
                     self._store_cached_wav(seg_hash, out_path)
                     results[seg_id] = out_path

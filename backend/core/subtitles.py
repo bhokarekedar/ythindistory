@@ -160,7 +160,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 def _speak_weight(line_list):
                     txt = " ".join(line_list)
                     chars = len(re.sub(r"\s+", "", txt))
-                    major_pauses = len(re.findall(r"[.!?]", txt))
+                    major_pauses = len(re.findall(r"[.!?।॥]", txt))
                     minor_pauses = len(re.findall(r"[,;:]", txt))
                     return max(1.0, chars + major_pauses * 8.0 + minor_pauses * 3.5)
 

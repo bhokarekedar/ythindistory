@@ -4,6 +4,7 @@ import ViralClipGenerator from './ViralClipGenerator'
 import CampaignIntelligence from './CampaignIntelligence'
 import EnglishShadowingStudio from './EnglishShadowingStudio'
 import LiveStreamClipper from './LiveStreamClipper'
+import CartoonAnimationStudio from './CartoonAnimationStudio'
 
 const RECAP_WEBHOOK_URL = 'http://localhost:5678/webhook/video-complete'
 const THRILLER_WEBHOOK_URL = 'http://localhost:5678/webhook/2a1c46d4-d081-420d-af06-7cc5d94ddaa6'
@@ -855,6 +856,16 @@ function App() {
             badgeBg: '#7c3aed',
             badgeColor: '#ede9fe',
           },
+          {
+            id: 'cartoon_studio',
+            icon: '🎨',
+            title: 'Cartoon Studio',
+            badge: '2D Animation',
+            color: '#f59e0b',
+            activeBg: 'linear-gradient(135deg, rgba(245, 158, 11, 0.28) 0%, rgba(245, 158, 11, 0.45) 100%)',
+            badgeBg: '#d97706',
+            badgeColor: '#fef3c7',
+          },
         ].map((tab) => {
           const isActive = activeAppTab === tab.id;
           return (
@@ -917,6 +928,7 @@ function App() {
       {activeAppTab === 'campaign_intelligence' && <CampaignIntelligence />}
       {activeAppTab === 'english_shadowing' && <EnglishShadowingStudio />}
       {activeAppTab === 'stream_clipper' && <LiveStreamClipper />}
+      {activeAppTab === 'cartoon_studio' && <CartoonAnimationStudio />}
       {activeAppTab === 'story_studio' && (
         <>
       <form className="input-form">

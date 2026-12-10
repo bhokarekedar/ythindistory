@@ -3134,5 +3134,269 @@ except Exception as e:
     print(f"[Main] Warning: Could not register stream_clipper_router: {e}")
 
 
+# -------------------------------------------------------------
+# CARTOON ANIMATION STUDIO (Images -> Gemini TTS + FFmpeg Video)
+# -------------------------------------------------------------
+cartoon_jobs: dict = {}
+
+
+class CartoonImagesRequest(BaseModel):
+    project_name: Optional[str] = None
+    script_text: str
+    force: bool = False
+
+
+class CartoonRegenerateImageRequest(BaseModel):
+    scene_action: Optional[str] = None
+
+
+class CartoonBuildVideoRequest(BaseModel):
+    project_slug: str
+    script_text: Optional[str] = None
+
+
+@app.get("/api/cartoon/projects")
+def list_cartoon_projects():
+    from core.cartoon_animation import OUTPUT_ROOT
+    projects = []
+    if not OUTPUT_ROOT.exists():
+        return {"projects": []}
+    for p in sorted(OUTPUT_ROOT.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+        if not p.is_dir():
+            continue
+        script_file = p / "script.json"
+        images_dir = p / "images"
+        if not script_file.exists() and not images_dir.exists():
+            continue
+        title = p.name
+        segment_count = 0
+        if script_file.exists():
+            try:
+                data = json.loads(script_file.read_text(encoding="utf-8"))
+                title = data.get("title") or (data.get("video_meta") or {}).get("title") or p.name
+                segment_count = len(data.get("segments") or [])
+            except Exception:
+                pass
+        image_files = sorted(images_dir.glob("*.png")) if images_dir.exists() else []
+        video_file = p / f"{p.name}.mp4"
+        projects.append({
+            "project_slug": p.name,
+            "title": title,
+            "segment_count": segment_count,
+            "image_count": len(image_files),
+            "images_dir": str(images_dir),
+            "has_video": video_file.exists(),
+            "video_url": f"/output/{p.name}/{video_file.name}" if video_file.exists() else None,
+        })
+    return {"projects": projects}
+
+
+@app.get("/api/cartoon/projects/{project_slug}")
+def get_cartoon_project(project_slug: str):
+    from core.cartoon_animation import OUTPUT_ROOT, build_segment_image_prompt
+    project_dir = OUTPUT_ROOT / project_slug
+    if not project_dir.exists():
+        raise HTTPException(status_code=404, detail="Project not found")
+    script_file = project_dir / "script.json"
+    script_data = {}
+    if script_file.exists():
+        script_data = json.loads(script_file.read_text(encoding="utf-8"))
+    images_dir = project_dir / "images"
+    segments = script_data.get("segments") or []
+    image_items = []
+    for seg in segments:
+        seg_id = int(seg["id"])
+        img_name = f"{seg_id:03d}.png"
+        img_path = images_dir / img_name
+        image_items.append({
+            "id": seg_id,
+            "section": seg.get("section", ""),
+            "frame_type": seg.get("frame_type", "B"),
+            "shot": seg.get("shot", ""),
+            "text": seg.get("text", ""),
+            "scene_action": seg.get("scene_action", ""),
+            "prompt": build_segment_image_prompt(script_data, seg),
+            "exists": img_path.exists(),
+            "image_url": f"/output/{project_slug}/images/{img_name}" if img_path.exists() else None,
+        })
+    video_file = project_dir / f"{project_slug}.mp4"
+    return {
+        "project_slug": project_slug,
+        "script": script_data,
+        "images": image_items,
+        "has_video": video_file.exists(),
+        "video_url": f"/output/{project_slug}/{video_file.name}" if video_file.exists() else None,
+        "srt_url": f"/output/{project_slug}/{project_slug}.srt" if (project_dir / f"{project_slug}.srt").exists() else None,
+        "chapters_url": f"/output/{project_slug}/{project_slug}_chapters.txt" if (project_dir / f"{project_slug}_chapters.txt").exists() else None,
+    }
+
+
+@app.post("/api/cartoon/generate-images")
+def start_cartoon_image_generation(req: CartoonImagesRequest):
+    from core.cartoon_animation import (
+        OUTPUT_ROOT,
+        generate_segment_image,
+        parse_and_merge_cartoon_script,
+        slugify_project,
+    )
+    from core.image_generator import CloudflareImageGenerator
+
+    try:
+        script_data = parse_and_merge_cartoon_script(req.script_text)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    raw_name = (
+        req.project_name
+        or script_data.get("title")
+        or (script_data.get("video_meta") or {}).get("title")
+        or "cartoon_story"
+    )
+    project_slug = slugify_project(raw_name)
+    project_dir = OUTPUT_ROOT / project_slug
+    images_dir = project_dir / "images"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "script.json").write_text(json.dumps(script_data, indent=2), encoding="utf-8")
+
+    segments = script_data.get("segments") or []
+    job_id = f"img_{uuid.uuid4().hex[:10]}"
+    cartoon_jobs[job_id] = {
+        "job_id": job_id,
+        "type": "images",
+        "status": "running",
+        "project_slug": project_slug,
+        "progress": 0,
+        "total": len(segments),
+        "message": f"Starting image generation for {len(segments)} segments...",
+        "result": None,
+        "error": None,
+    }
+
+    def _worker():
+        try:
+            img_gen = CloudflareImageGenerator()
+            generated = []
+            for idx, seg in enumerate(segments, start=1):
+                seg_id = int(seg["id"])
+                cartoon_jobs[job_id]["message"] = f"Generating image {seg_id:03d}.png ({idx}/{len(segments)})..."
+                res = generate_segment_image(script_data, seg, images_dir, img_gen=img_gen, force=req.force)
+                generated.append(res)
+                cartoon_jobs[job_id]["progress"] = idx
+            cartoon_jobs[job_id]["status"] = "completed"
+            cartoon_jobs[job_id]["message"] = f"Generated {len(generated)} images in output/{project_slug}/images/"
+            cartoon_jobs[job_id]["result"] = {
+                "project_slug": project_slug,
+                "images_dir": str(images_dir),
+                "count": len(generated),
+            }
+        except Exception as e:
+            cartoon_jobs[job_id]["status"] = "failed"
+            cartoon_jobs[job_id]["error"] = str(e)
+            cartoon_jobs[job_id]["message"] = f"Failed: {e}"
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {"job_id": job_id, "project_slug": project_slug, "total_segments": len(segments)}
+
+
+@app.post("/api/cartoon/regenerate-image/{project_slug}/{segment_id}")
+def regenerate_cartoon_segment_image(project_slug: str, segment_id: int, req: Optional[CartoonRegenerateImageRequest] = None):
+    from core.cartoon_animation import OUTPUT_ROOT, generate_segment_image
+
+    project_dir = OUTPUT_ROOT / project_slug
+    script_file = project_dir / "script.json"
+    if not script_file.exists():
+        raise HTTPException(status_code=404, detail="Project script.json not found")
+
+    script_data = json.loads(script_file.read_text(encoding="utf-8"))
+    target_seg = None
+    for seg in script_data.get("segments") or []:
+        if int(seg["id"]) == segment_id:
+            if req and req.scene_action is not None:
+                seg["scene_action"] = req.scene_action
+            target_seg = seg
+            break
+    if not target_seg:
+        raise HTTPException(status_code=404, detail=f"Segment {segment_id} not found")
+
+    if req and req.scene_action is not None:
+        script_file.write_text(json.dumps(script_data, indent=2), encoding="utf-8")
+
+    res = generate_segment_image(script_data, target_seg, project_dir / "images", force=True)
+    return {
+        "status": "success",
+        "segment_id": segment_id,
+        "image_url": f"/output/{project_slug}/images/{res['filename']}?t={int(time.time())}",
+        "prompt": res["prompt"],
+        "source": res["source"],
+    }
+
+
+@app.post("/api/cartoon/build-video")
+def start_cartoon_video_build(req: CartoonBuildVideoRequest):
+    from core.cartoon_animation import (
+        OUTPUT_ROOT,
+        build_cartoon_video_from_images,
+        parse_and_merge_cartoon_script,
+    )
+
+    project_slug = req.project_slug
+    project_dir = OUTPUT_ROOT / project_slug
+    if not project_dir.exists():
+        raise HTTPException(status_code=404, detail=f"Project '{project_slug}' not found")
+
+    if req.script_text and req.script_text.strip():
+        try:
+            script_data = parse_and_merge_cartoon_script(req.script_text)
+            (project_dir / "script.json").write_text(json.dumps(script_data, indent=2), encoding="utf-8")
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    else:
+        script_file = project_dir / "script.json"
+        if not script_file.exists():
+            raise HTTPException(status_code=400, detail="script.json not found and no script_text provided")
+        script_data = json.loads(script_file.read_text(encoding="utf-8"))
+
+    total_segments = len(script_data.get("segments") or [])
+    job_id = f"vid_{uuid.uuid4().hex[:10]}"
+    cartoon_jobs[job_id] = {
+        "job_id": job_id,
+        "type": "video",
+        "status": "running",
+        "project_slug": project_slug,
+        "progress": 0,
+        "total": total_segments * 2,
+        "message": "Starting Gemini 3.8 Flash TTS & FFmpeg video assembly...",
+        "result": None,
+        "error": None,
+    }
+
+    def _progress_cb(msg: str, cur: int, tot: int):
+        cartoon_jobs[job_id]["message"] = msg
+        cartoon_jobs[job_id]["progress"] = cur
+        cartoon_jobs[job_id]["total"] = tot
+
+    def _worker():
+        try:
+            res = build_cartoon_video_from_images(script_data, project_slug, progress_cb=_progress_cb)
+            cartoon_jobs[job_id]["status"] = "completed"
+            cartoon_jobs[job_id]["progress"] = cartoon_jobs[job_id]["total"]
+            cartoon_jobs[job_id]["message"] = f"Video saved to output/{project_slug}/{project_slug}.mp4"
+            cartoon_jobs[job_id]["result"] = res
+        except Exception as e:
+            cartoon_jobs[job_id]["status"] = "failed"
+            cartoon_jobs[job_id]["error"] = str(e)
+            cartoon_jobs[job_id]["message"] = f"Failed: {e}"
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {"job_id": job_id, "project_slug": project_slug, "total_segments": total_segments}
+
+
+@app.get("/api/cartoon/jobs/{job_id}")
+def get_cartoon_job_status(job_id: str):
+    if job_id not in cartoon_jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return cartoon_jobs[job_id]
+
+
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
