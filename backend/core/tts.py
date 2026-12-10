@@ -864,8 +864,10 @@ class GeminiTTS:
                 elif len(cur_batch) >= max_segments_per_batch or (cur_words + w) > max_words_per_batch:
                     flush = True
                 elif item_mode == "single":
-                    prev_voice, prev_style = cur_batch[-1][3], cur_batch[-1][4]
-                    if seg_voice != prev_voice or seg_style != prev_style:
+                    # `generate_content` TTS does not take per-segment style in config,
+                    # so only split batches when the voice changes (keeps max segments/batch).
+                    prev_voice = cur_batch[-1][3]
+                    if seg_voice != prev_voice:
                         flush = True
 
             if flush:
@@ -993,9 +995,16 @@ class GeminiTTS:
                     slices = None
 
             if slices is None:
-                sil_slices = self._split_pcm_by_silence(pcm_data, expected_parts=len(batch))
-                if sil_slices is not None and len(sil_slices) == len(batch):
-                    slices = list(sil_slices)
+                for thresh, min_ms in ((300.0, 300), (400.0, 200), (500.0, 140)):
+                    sil_slices = self._split_pcm_by_silence(
+                        pcm_data,
+                        expected_parts=len(batch),
+                        silence_thresh=thresh,
+                        min_silence_ms=min_ms,
+                    )
+                    if sil_slices is not None and len(sil_slices) == len(batch):
+                        slices = list(sil_slices)
+                        break
 
             if slices is None:
                 print(
