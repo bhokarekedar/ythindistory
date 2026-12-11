@@ -971,6 +971,8 @@ def execute_resume_pipeline(job_id: str, state: dict):
         allow_facebook = publishing_cfg.get("enable_facebook_upload", False)
 
         effective_webhook_url = request.webhook_url
+        if target_lang == "hindi" and effective_webhook_url and effective_webhook_url.rstrip("/").endswith("/webhook/video-complete"):
+            effective_webhook_url = "http://localhost:5678/webhook/hindi-recap-complete"
         if not effective_webhook_url and allow_youtube and channel_type in ["movie_recap", "full_movie"]:
             effective_webhook_url = (
                 "http://localhost:5678/webhook/hindi-recap-complete"
@@ -1625,11 +1627,14 @@ def generate_full_movie_from_json(req: FullMovieJsonRequest, background_tasks: B
         if target_lang == "hindi"
         else "http://localhost:5678/webhook/video-complete"
     )
+    chosen_webhook = req.webhook_url or default_webhook
+    if target_lang == "hindi" and chosen_webhook.rstrip("/").endswith("/webhook/video-complete"):
+        chosen_webhook = "http://localhost:5678/webhook/hindi-recap-complete"
     video_req = VideoRequest(
         url=movie_path,
         target_language=target_lang,
         channel_type="full_movie",
-        webhook_url=req.webhook_url or default_webhook,
+        webhook_url=chosen_webhook,
         watermark=req.watermark,
         textWatermark=req.textWatermark,
         burn_subtitles=req.burn_subtitles,
