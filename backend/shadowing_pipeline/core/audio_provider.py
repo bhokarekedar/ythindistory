@@ -23,6 +23,7 @@ CACHE_DIR = PACKAGE_DIR / "assets" / "audio_cache"
 
 _KOKORO_PIPELINES: Dict[str, Any] = {}
 _WHISPER_MODEL: Any = None
+_MULTILINGUAL_WHISPER_MODEL: Any = None
 _GEMINI_TTS_SINGLETON: Any = None
 
 
@@ -40,18 +41,30 @@ def get_gemini_tts_client(output_dir: str):
     return _GEMINI_TTS_SINGLETON
 
 
-def get_whisper_model():
+def get_whisper_model(language_code: Optional[str] = None):
     """Singleton instance of WhisperModel for acoustic word timestamp alignment."""
-    global _WHISPER_MODEL
-    if _WHISPER_MODEL is None:
+    global _WHISPER_MODEL, _MULTILINGUAL_WHISPER_MODEL
+    is_english = not language_code or str(language_code).lower().startswith("en")
+    if is_english:
+        if _WHISPER_MODEL is None:
+            try:
+                from faster_whisper import WhisperModel
+                _WHISPER_MODEL = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+            except Exception as e:
+                import logging
+                logging.warning(f"Could not initialize WhisperModel: {e}")
+                _WHISPER_MODEL = False
+        return _WHISPER_MODEL if _WHISPER_MODEL is not False else None
+
+    if _MULTILINGUAL_WHISPER_MODEL is None:
         try:
             from faster_whisper import WhisperModel
-            _WHISPER_MODEL = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+            _MULTILINGUAL_WHISPER_MODEL = WhisperModel("small", device="cpu", compute_type="int8")
         except Exception as e:
             import logging
-            logging.warning(f"Could not initialize WhisperModel: {e}")
-            _WHISPER_MODEL = False
-    return _WHISPER_MODEL if _WHISPER_MODEL is not False else None
+            logging.warning(f"Could not initialize multilingual WhisperModel: {e}")
+            _MULTILINGUAL_WHISPER_MODEL = False
+    return _MULTILINGUAL_WHISPER_MODEL if _MULTILINGUAL_WHISPER_MODEL is not False else None
 
 
 def get_kokoro_pipeline(lang_code: str = "a"):
@@ -331,29 +344,46 @@ class AudioProvider:
             return False
 
     @staticmethod
-    def _verify_slice_matches_text(expected_text: str, word_timings: List[Dict]) -> bool:
-        """Verifies a split audio slice's Whisper transcript matches its expected line text."""
+    def _normalize_whisper_token(word: str, lang: str = "en") -> str:
+        """Normalizes a token for Whisper alignment (preserves Devanagari matras for Hindi)."""
         import re
 
+        if lang == "en":
+            return re.sub(r"[^\w]", "", word).lower()
+        cleaned = re.sub(r"[^\w\u0900-\u097F]", "", word)
+        cleaned = cleaned.replace("।", "").replace("॥", "")
+        cleaned = cleaned.replace("\u093c", "").replace("\u0901", "\u0902")
+        return cleaned.lower()
+
+    @staticmethod
+    def _verify_slice_matches_text(
+        expected_text: str,
+        word_timings: List[Dict],
+        language_code: Optional[str] = None,
+    ) -> bool:
+        """Verifies a split audio slice's Whisper transcript matches its expected line text."""
+        lang = "hi" if (language_code and str(language_code).lower().startswith("hi")) else "en"
         exp_tokens = [
-            re.sub(r"[^\w]", "", w).lower()
+            tok
             for w in expected_text.split()
-            if re.sub(r"[^\w]", "", w)
+            for tok in [AudioProvider._normalize_whisper_token(w, lang)]
+            if tok
         ]
         got_tokens = [
-            re.sub(r"[^\w]", "", str(w.get("word", ""))).lower()
+            tok
             for w in (word_timings or [])
-            if re.sub(r"[^\w]", "", str(w.get("word", "")))
+            for tok in [AudioProvider._normalize_whisper_token(str(w.get("word", "")), lang)]
+            if tok
         ]
         if len(exp_tokens) < 2:
             return True
         if not got_tokens:
             return False
-        max_len_diff = max(2, int(len(exp_tokens) * 0.35))
+        max_len_diff = max(2, int(len(exp_tokens) * (0.35 if lang == "en" else 0.45)))
         if abs(len(got_tokens) - len(exp_tokens)) > max_len_diff:
             return False
         overlap = len(set(exp_tokens) & set(got_tokens)) / len(set(exp_tokens))
-        return overlap >= 0.50
+        return overlap >= (0.50 if lang == "en" else 0.32)
 
     def _raw_cache_path(
         self,
@@ -411,6 +441,7 @@ class AudioProvider:
         tmpdir: str,
         b_idx: int,
         tts_client: Any,
+        language_code: Optional[str] = None,
     ) -> Optional[List[Optional[bytes]]]:
         """
         Aligns the full batch PCM against expected lines using Whisper word timestamps +
@@ -419,23 +450,29 @@ class AudioProvider:
         so verified lines can still be committed (partial commit).
         """
         import difflib
-        import re
 
-        model = get_whisper_model()
+        whisper_lang = "hi" if (language_code and str(language_code).lower().startswith("hi")) else "en"
+        model = get_whisper_model(language_code)
         if model is None or not batch_texts:
             return None
 
         batch_wav = os.path.join(tmpdir, f"batch_{b_idx}.wav")
         tts_client._save_pcm_as_wav(pcm_data, batch_wav)
         try:
-            segments, _ = model.transcribe(batch_wav, word_timestamps=True, language="en")
+            transcribe_kwargs: Dict[str, Any] = {
+                "word_timestamps": True,
+                "language": whisper_lang,
+            }
+            if whisper_lang != "en":
+                transcribe_kwargs["initial_prompt"] = " ".join(batch_texts)[:300]
+            segments, _ = model.transcribe(batch_wav, **transcribe_kwargs)
         except Exception:
             return None
 
         got_words: List[Dict[str, Any]] = []
         for seg in segments:
             for w in getattr(seg, "words", []) or []:
-                norm = re.sub(r"[^\w]", "", str(w.word)).lower()
+                norm = AudioProvider._normalize_whisper_token(str(w.word), whisper_lang)
                 if norm:
                     got_words.append({
                         "norm": norm,
@@ -449,8 +486,12 @@ class AudioProvider:
         exp_line_ids: List[int] = []
         line_token_counts: List[int] = []
         for l_idx, txt in enumerate(batch_texts):
-            toks = [re.sub(r"[^\w]", "", w).lower() for w in txt.split()]
-            toks = [t for t in toks if t]
+            toks = [
+                tok
+                for w in txt.split()
+                for tok in [AudioProvider._normalize_whisper_token(w, whisper_lang)]
+                if tok
+            ]
             line_token_counts.append(len(toks))
             for t in toks:
                 exp_tokens.append(t)
@@ -469,12 +510,13 @@ class AudioProvider:
                     line_got_indices[exp_line_ids[i1 + k]].append(j1 + k)
 
         # Check per-line match quality and monotonic bounds
+        min_match_ratio = 0.50 if whisper_lang == "en" else 0.30
         n_lines = len(batch_texts)
         line_bounds: List[Optional[Tuple[int, int]]] = [None] * n_lines
         for l_idx in range(n_lines):
             idxs = line_got_indices[l_idx]
             exp_cnt = max(1, line_token_counts[l_idx])
-            if not idxs or (len(idxs) / exp_cnt) < 0.50:
+            if not idxs or (len(idxs) / exp_cnt) < min_match_ratio:
                 continue
             line_bounds[l_idx] = (min(idxs), max(idxs))
 

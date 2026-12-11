@@ -672,11 +672,14 @@ class GeminiTTS:
         expected_parts: int,
         silence_thresh: float = 300.0,
         min_silence_ms: int = 300,
+        expected_word_counts: Optional[List[int]] = None,
     ) -> Optional[List[bytes]]:
         """
-        Splits raw 24 kHz 16-bit mono PCM into `expected_parts` slices at the
-        `expected_parts - 1` longest silent pauses. Returns None if not enough
-        distinct pauses are found so caller can safely fall back.
+        Splits raw 24 kHz 16-bit mono PCM into `expected_parts` slices at silent
+        pauses. When `expected_word_counts` is provided, uses dynamic programming
+        to pick pauses matching expected segment durations so internal sentence
+        pauses never mis-split or merge segments. Returns None if no valid split
+        exists so caller can safely fall back.
         """
         if expected_parts <= 1:
             return [pcm_data]
@@ -717,13 +720,95 @@ class GeminiTTS:
         if len(silences) < expected_parts - 1:
             return None
 
-        longest = sorted(silences, key=lambda x: x[2], reverse=True)[: expected_parts - 1]
-        longest.sort(key=lambda x: x[0])
+        min_slice_samples = int(0.15 * GEMINI_TTS_RATE)
+        min_slice_bytes = min_slice_samples * GEMINI_TTS_SAMPWIDTH
 
-        split_points = [((s + e) // 2) * GEMINI_TTS_SAMPWIDTH for s, e, _ in longest]
+        if expected_word_counts and len(expected_word_counts) == expected_parts:
+            weights = [max(1, int(w)) for w in expected_word_counts]
+            total_w = float(sum(weights))
+            exp_samples = [total_samples * (w / total_w) for w in weights]
+            exp_cum: List[float] = []
+            acc = 0.0
+            for w in weights[:-1]:
+                acc += total_samples * (w / total_w)
+                exp_cum.append(acc)
+
+            mids = [(((s + e) // 2), d / GEMINI_TTS_RATE) for s, e, d in silences]
+            num_bounds = expected_parts - 1
+            num_sil = len(mids)
+
+            # dp[k][j] = (best_score, prev_j)
+            dp: List[List[Optional[Tuple[float, int]]]] = [
+                [None] * num_sil for _ in range(num_bounds)
+            ]
+
+            for j in range(num_sil):
+                pos, dur_sec = mids[j]
+                seg_len = pos
+                if seg_len < min_slice_samples:
+                    continue
+                if seg_len < 0.45 * exp_samples[0] or seg_len > 1.85 * exp_samples[0]:
+                    continue
+                if num_bounds == 1:
+                    tail_len = total_samples - pos
+                    if tail_len < min_slice_samples:
+                        continue
+                    if tail_len < 0.45 * exp_samples[-1] or tail_len > 1.85 * exp_samples[-1]:
+                        continue
+                pos_err = abs(pos - exp_cum[0]) / GEMINI_TTS_RATE
+                dp[0][j] = (dur_sec - 0.15 * pos_err, -1)
+
+            for k in range(1, num_bounds):
+                is_last = (k == num_bounds - 1)
+                for j in range(k, num_sil):
+                    pos, dur_sec = mids[j]
+                    if is_last:
+                        tail_len = total_samples - pos
+                        if tail_len < min_slice_samples:
+                            continue
+                        if tail_len < 0.45 * exp_samples[-1] or tail_len > 1.85 * exp_samples[-1]:
+                            continue
+                    pos_err = abs(pos - exp_cum[k]) / GEMINI_TTS_RATE
+                    best_prev: Optional[Tuple[float, int]] = None
+                    for pj in range(k - 1, j):
+                        prev_state = dp[k - 1][pj]
+                        if prev_state is None:
+                            continue
+                        seg_len = pos - mids[pj][0]
+                        if seg_len < min_slice_samples:
+                            continue
+                        if seg_len < 0.45 * exp_samples[k] or seg_len > 1.85 * exp_samples[k]:
+                            continue
+                        cand = prev_state[0] + dur_sec - 0.15 * pos_err
+                        if best_prev is None or cand > best_prev[0]:
+                            best_prev = (cand, pj)
+                    dp[k][j] = best_prev
+
+            best_end_j = -1
+            best_end_score = float("-inf")
+            for j in range(num_bounds - 1, num_sil):
+                st = dp[num_bounds - 1][j]
+                if st is not None and st[0] > best_end_score:
+                    best_end_score = st[0]
+                    best_end_j = j
+
+            if best_end_j == -1:
+                return None
+
+            chosen_indices = [0] * num_bounds
+            cur_j = best_end_j
+            for k in range(num_bounds - 1, -1, -1):
+                chosen_indices[k] = cur_j
+                cur_j = dp[k][cur_j][1]  # type: ignore[index]
+
+            split_points = [mids[idx][0] * GEMINI_TTS_SAMPWIDTH for idx in chosen_indices]
+        else:
+            longest = sorted(silences, key=lambda x: x[2], reverse=True)[: expected_parts - 1]
+            longest.sort(key=lambda x: x[0])
+            split_points = [((s + e) // 2) * GEMINI_TTS_SAMPWIDTH for s, e, _ in longest]
+
         slices: List[bytes] = []
         prev = 0
-        min_slice_bytes = int(0.15 * GEMINI_TTS_RATE) * GEMINI_TTS_SAMPWIDTH
 
         for sp in split_points:
             part = pcm_data[prev:sp]
@@ -852,6 +937,9 @@ class GeminiTTS:
         cur_batch: List[Tuple[int, str, Optional[str], str, str]] = []
         cur_words = 0
 
+        is_english = bool(self.language_code and str(self.language_code).lower().startswith("en"))
+        effective_max_segments = max_segments_per_batch if is_english else min(max_segments_per_batch, 8)
+
         for entry in pending:
             seg_id, text, norm_role, seg_voice, seg_style = entry
             w = len(text.split())
@@ -861,7 +949,7 @@ class GeminiTTS:
             if cur_batch:
                 if item_mode != cur_mode:
                     flush = True
-                elif len(cur_batch) >= max_segments_per_batch or (cur_words + w) > max_words_per_batch:
+                elif len(cur_batch) >= effective_max_segments or (cur_words + w) > max_words_per_batch:
                     flush = True
                 elif item_mode == "single":
                     # `generate_content` TTS does not take per-segment style in config,
@@ -975,32 +1063,41 @@ class GeminiTTS:
                     )
 
             is_english = bool(self.language_code and str(self.language_code).lower().startswith("en"))
+            is_hindi = bool(self.language_code and str(self.language_code).lower().startswith("hi"))
+            whisper_lang = "hi" if is_hindi else "en"
             slices: Optional[List[Optional[bytes]]] = None
             whisper_model = None
             audio_provider_cls = None
 
-            if is_english:
+            if is_english or is_hindi:
                 try:
                     import tempfile
                     from shadowing_pipeline.core.audio_provider import AudioProvider, get_whisper_model
 
                     audio_provider_cls = AudioProvider
-                    whisper_model = get_whisper_model()
+                    whisper_model = get_whisper_model(self.language_code)
                     if whisper_model is not None:
                         with tempfile.TemporaryDirectory() as td:
                             slices = audio_provider_cls._split_pcm_by_whisper(
-                                pcm_data, [e[1] for e in batch], td, b_idx, self
+                                pcm_data,
+                                [e[1] for e in batch],
+                                td,
+                                b_idx,
+                                self,
+                                language_code=self.language_code,
                             )
                 except Exception:
                     slices = None
 
             if slices is None:
+                batch_word_counts = [max(1, len(e[1].split())) for e in batch]
                 for thresh, min_ms in ((300.0, 300), (400.0, 200), (500.0, 140)):
                     sil_slices = self._split_pcm_by_silence(
                         pcm_data,
                         expected_parts=len(batch),
                         silence_thresh=thresh,
                         min_silence_ms=min_ms,
+                        expected_word_counts=batch_word_counts,
                     )
                     if sil_slices is not None and len(sil_slices) == len(batch):
                         slices = list(sil_slices)
@@ -1029,16 +1126,24 @@ class GeminiTTS:
                 self._save_pcm_as_wav(slice_pcm, out_path)
 
                 verified = True
-                if is_english and whisper_model is not None and audio_provider_cls is not None:
+                if (is_english or is_hindi) and whisper_model is not None and audio_provider_cls is not None:
                     try:
-                        segs, _ = whisper_model.transcribe(out_path, word_timestamps=True, language="en")
+                        t_kwargs: Dict[str, Any] = {
+                            "word_timestamps": True,
+                            "language": whisper_lang,
+                        }
+                        if whisper_lang != "en":
+                            t_kwargs["initial_prompt"] = seg_text[:200]
+                        segs, _ = whisper_model.transcribe(out_path, **t_kwargs)
                         words = [
                             {"word": w.word.strip()}
                             for seg in segs
                             for w in seg.words
                             if w.word.strip()
                         ]
-                        verified = audio_provider_cls._verify_slice_matches_text(seg_text, words)
+                        verified = audio_provider_cls._verify_slice_matches_text(
+                            seg_text, words, language_code=self.language_code
+                        )
                     except Exception:
                         verified = True
 

@@ -972,7 +972,11 @@ def execute_resume_pipeline(job_id: str, state: dict):
 
         effective_webhook_url = request.webhook_url
         if not effective_webhook_url and allow_youtube and channel_type in ["movie_recap", "full_movie"]:
-            effective_webhook_url = "http://localhost:5678/webhook/video-complete"
+            effective_webhook_url = (
+                "http://localhost:5678/webhook/hindi-recap-complete"
+                if target_lang == "hindi"
+                else "http://localhost:5678/webhook/video-complete"
+            )
 
         if channel_type in ["cartoon_story"] or not allow_youtube:
             print(f"  [Publishing] 🛑 Auto-upload to YouTube & Facebook is PAUSED ({channel_type} mode).")
@@ -985,6 +989,7 @@ def execute_resume_pipeline(job_id: str, state: dict):
             payload = {
                 "job_id": job_id,
                 "channel_type": channel_type,
+                "target_language": target_lang,
                 "video_id": video_id,
                 "status": "success",
                 "final_video_path": abs_video_path,
@@ -1615,11 +1620,16 @@ def generate_full_movie_from_json(req: FullMovieJsonRequest, background_tasks: B
 
     key_manager = ApiKeyManager()
     groq_api_key = key_manager.get_next_key()
+    default_webhook = (
+        "http://localhost:5678/webhook/hindi-recap-complete"
+        if target_lang == "hindi"
+        else "http://localhost:5678/webhook/video-complete"
+    )
     video_req = VideoRequest(
         url=movie_path,
         target_language=target_lang,
         channel_type="full_movie",
-        webhook_url=req.webhook_url or "http://localhost:5678/webhook/video-complete",
+        webhook_url=req.webhook_url or default_webhook,
         watermark=req.watermark,
         textWatermark=req.textWatermark,
         burn_subtitles=req.burn_subtitles,
